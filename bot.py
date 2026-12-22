@@ -8,7 +8,8 @@ from discord.ext import commands
 
 # ================= KONFIGURACJA =================
 TOKEN = os.environ.get("TOKEN")
-VERIFY_ROLE_ID = 1579781423030861894  # Zweryfikowany
+VERIFY_ROLE_ID = 1579781423030861894    # Zweryfikowany
+WELCOME_CHANNEL_ID = 1579515820957106188 # #👋・powitania
 STAFF_ROLE_IDS = [
     1579516869482774528,  # Właściciel
     1579567875310751954,  # Zastępca
@@ -21,7 +22,6 @@ ADMIN_ROLE_IDS = [
     1579613251413479516,  # Administrator
 ]
 LEGIT_CHANNEL_ID = 0     # Wpisz ID kanału #legit-check (lub zostaw 0)
-WELCOME_CHANNEL_ID = 0   # ID kanału powitań lub 0
 AUTO_ROLE_ID = 0         # ID auto-roli po wejściu lub 0
 # ================================================
 
@@ -179,9 +179,14 @@ async def on_member_join(member: discord.Member):
     if WELCOME_CHANNEL_ID:
         channel = member.guild.get_channel(WELCOME_CHANNEL_ID)
         if channel:
-            embed = discord.Embed(title="👋 Nowy użytkownik na serwerze!", description=f"Witaj {member.mention} w **ObsShop**! Jesteś naszym **{member.guild.member_count}** członkiem.", color=discord.Color.teal())
-            embed.set_thumbnail(url=member.display_avatar.url)
-            await channel.send(embed=embed)
+            await channel.send(f"Siema {member.mention}! 👋 Witamy na **ObsShop**! Jesteś naszym **{member.guild.member_count}** użytkownikiem!")
+
+@bot.event
+async def on_member_remove(member: discord.Member):
+    if WELCOME_CHANNEL_ID:
+        channel = member.guild.get_channel(WELCOME_CHANNEL_ID)
+        if channel:
+            await channel.send(f"Gracz **{member.name}** opuścił serwer **ObsShop**. Żegnaj! 👋")
 
 @bot.tree.command(name="weryfikacja", description="Wysyła panel weryfikacji z reakcją ✅")
 @is_admin_staff()
@@ -323,7 +328,6 @@ async def invites(interaction: discord.Interaction, uzytkownik: discord.Member =
     app_commands.Choice(name="❌ Usuń kolor", value="usun"),
 ])
 async def kolor(interaction: discord.Interaction, wybor: str, wlasny_hex: str = None):
-
     await interaction.response.defer(ephemeral=True)
     guild = interaction.guild
     member = interaction.user
@@ -391,5 +395,6 @@ def run_web():
 
 Thread(target=run_web, daemon=True).start()
 bot.run(TOKEN)
+
 
 
