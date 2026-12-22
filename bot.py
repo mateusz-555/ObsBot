@@ -15,10 +15,24 @@ STAFF_ROLE_IDS = [
     1579613251413479516,  # Administrator
     1579573517521911860,  # Sprzedawca
 ]
+ADMIN_ROLE_IDS = [
+    1579516869482774528,  # Właściciel
+    1579567875310751954,  # Zastępca
+    1579613251413479516,  # Administrator
+]
 LEGIT_CHANNEL_ID = 0     # Wpisz ID kanału #legit-check (lub zostaw 0)
 WELCOME_CHANNEL_ID = 0   # ID kanału powitań lub 0
 AUTO_ROLE_ID = 0         # ID auto-roli po wejściu lub 0
 # ================================================
+
+def is_admin_staff():
+    async def predicate(interaction: discord.Interaction) -> bool:
+        user_roles = [r.id for r in interaction.user.roles]
+        if any(r_id in user_roles for r_id in ADMIN_ROLE_IDS):
+            return True
+        await interaction.response.send_message("❌ Tej komendy może używać tylko **Właściciel**, **Zastępca** lub **Administrator**!", ephemeral=True)
+        return False
+    return app_commands.check(predicate)
 
 intents = discord.Intents.default()
 intents.message_content = True
@@ -170,7 +184,7 @@ async def on_member_join(member: discord.Member):
             await channel.send(embed=embed)
 
 @bot.tree.command(name="weryfikacja", description="Wysyła panel weryfikacji z reakcją ✅")
-@app_commands.checks.has_permissions(administrator=True)
+@is_admin_staff()
 async def weryfikacja(interaction: discord.Interaction):
     embed = discord.Embed(
         title="Siema mordo",
@@ -182,7 +196,7 @@ async def weryfikacja(interaction: discord.Interaction):
     await interaction.response.send_message("✅ Wysłano panel weryfikacji!", ephemeral=True)
 
 @bot.tree.command(name="tickety", description="Wysyła panel ticketów z rozwijaną listą wyboru")
-@app_commands.checks.has_permissions(administrator=True)
+@is_admin_staff()
 async def tickety(interaction: discord.Interaction):
     embed = discord.Embed(
         title="ObsShop • TICKETY",
@@ -226,7 +240,7 @@ class ShopModal(discord.ui.Modal, title="Ustaw cennik / ofertę ObsShop"):
         await interaction.response.send_message("✅ Opublikowano nowy cennik!", ephemeral=True)
 
 @bot.tree.command(name="sklep", description="Otwiera formularz do wpisania i wysłania cennika (pozycje jedna pod drugą)")
-@app_commands.checks.has_permissions(administrator=True)
+@is_admin_staff()
 async def sklep(interaction: discord.Interaction):
     await interaction.response.send_modal(ShopModal())
 
@@ -304,11 +318,12 @@ async def invites(interaction: discord.Interaction, uzytkownik: discord.Member =
     app_commands.Choice(name="🟣 Fioletowy", value="#9b59b6"),
     app_commands.Choice(name="🩷 Różowy", value="#ff66b2"),
     app_commands.Choice(name="🟠 Pomarańczowy", value="#e67e22"),
-    app_commands.Choice(name="⚪ Biały", value="#ffffff"),    
+    app_commands.Choice(name="⚪ Biały", value="#ffffff"),
     app_commands.Choice(name="⚫ Czarny", value="#111111"),
     app_commands.Choice(name="❌ Usuń kolor", value="usun"),
 ])
 async def kolor(interaction: discord.Interaction, wybor: str, wlasny_hex: str = None):
+
     await interaction.response.defer(ephemeral=True)
     guild = interaction.guild
     member = interaction.user
@@ -343,7 +358,7 @@ async def kolor(interaction: discord.Interaction, wybor: str, wlasny_hex: str = 
 
 @bot.tree.command(name="clear", description="Usuwa wybraną liczbę wiadomości z kanału")
 @app_commands.describe(ilosc="Liczba wiadomości do usunięcia (1-100)")
-@app_commands.checks.has_permissions(manage_messages=True)
+@is_admin_staff()
 async def clear(interaction: discord.Interaction, ilosc: app_commands.Range[int, 1, 100]):
     await interaction.response.defer(ephemeral=True)
     deleted = await interaction.channel.purge(limit=ilosc)
@@ -351,14 +366,14 @@ async def clear(interaction: discord.Interaction, ilosc: app_commands.Range[int,
 
 @bot.tree.command(name="kick", description="Wyrzuca użytkownika z serwera")
 @app_commands.describe(uzytkownik="Kogo wyrzucić", powod="Powód wyrzucenia")
-@app_commands.checks.has_permissions(kick_members=True)
+@is_admin_staff()
 async def kick(interaction: discord.Interaction, uzytkownik: discord.Member, powod: str = "Brak podanego powodu"):
     await uzytkownik.kick(reason=powod)
     await interaction.response.send_message(f"👢 Wyrzucono **{uzytkownik}** | Powód: {powod}")
 
 @bot.tree.command(name="ban", description="Banuje użytkownika na serwerze")
 @app_commands.describe(uzytkownik="Kogo zbanować", powod="Powód bana")
-@app_commands.checks.has_permissions(ban_members=True)
+@is_admin_staff()
 async def ban(interaction: discord.Interaction, uzytkownik: discord.Member, powod: str = "Brak podanego powodu"):
     await uzytkownik.ban(reason=powod)
     await interaction.response.send_message(f"🔨 Zbanowano **{uzytkownik}** | Powód: {powod}")
@@ -376,4 +391,5 @@ def run_web():
 
 Thread(target=run_web, daemon=True).start()
 bot.run(TOKEN)
+
 
