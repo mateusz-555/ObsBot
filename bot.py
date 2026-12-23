@@ -306,7 +306,7 @@ async def on_member_remove(member: discord.Member):
 
     channel = member.guild.get_channel(WELCOME_CHANNEL_ID)
     if channel:
-        await channel.send(f"Gracz **{member.name}** opuścił serwer **ObsShop**. Żegnaj! 👋" 
+        await channel.send(f"Gracz **{member.name}** opuścił serwer **ObsShop**. Żegnaj! 👋")
 @bot.tree.command(name="weryfikacja", description="Wysyła panel weryfikacji z reakcją ✅")
 @is_admin_staff()
 async def weryfikacja(interaction: discord.Interaction):
