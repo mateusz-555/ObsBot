@@ -1222,15 +1222,55 @@ async def status_sklepu(interaction: discord.Interaction, stan: str, notatka: st
     await interaction.response.send_message("✅ Zaktualizowano status sklepu!", ephemeral=True)
 
 class ProposalModal(discord.ui.Modal, title="Wyślij propozycję dla ObsShop"):
-    pomysl = discord.ui.TextInput(label="Twój pomysł (np. jakie farmy/sety dodać)", style=discord.TextStyle.paragraph, placeholder="Opisz dokładnie swoją propozycję...", max_length=1500)
+    pomysl = discord.ui.TextInput(
+        label="Twój pomysł (np. jakie farmy/sety dodać)",
+        style=discord.TextStyle.paragraph,
+        placeholder="Opisz dokładnie swoją propozycję dla sklepu lub serwera...",
+        max_length=1500
+    )
+
     async def on_submit(self, interaction: discord.Interaction):
-        embed = discord.Embed(title="💡 Nowa propozycja gracza!", description=self.pomysl.value, color=discord.Color.gold())
+        target = interaction.guild.get_channel(PROPOSALS_CHANNEL_ID) or interaction.channel
+        embed = discord.Embed(
+            title="💡 Nowa propozycja gracza!",
+            description=self.pomysl.value,
+            color=discord.Color.gold()
+        )
         embed.set_author(name=interaction.user.name, icon_url=interaction.user.display_avatar.url)
         embed.set_footer(text="Zagłosuj reakcjami 👍 lub 👎 poniżej!")
-        msg = await interaction.channel.send(embed=embed)
+
+        msg = await target.send(embed=embed)
         await msg.add_reaction("👍")
         await msg.add_reaction("👎")
-        await interaction.response.send_message("✅ Twoja propozycja została opublikowana!", ephemeral=True)
+        await interaction.response.send_message(f"✅ Twoja propozycja została opublikowana na {target.mention}!", ephemeral=True)
+
+@bot.tree.command(name="propozycja", description="Zgłoś własny pomysł na rozwój sklepu lub serwera")
+async def propozycja(interaction: discord.Interaction):
+    await interaction.response.send_modal(ProposalModal())
+
+@bot.tree.command(name="panel-propozycje", description="Wysyła instrukcję zgłaszania propozycji na #propozycje")
+@is_admin_staff()
+async def panel_propozycje(interaction: discord.Interaction):
+    target = interaction.guild.get_channel(PROPOSALS_CHANNEL_ID) or interaction.channel
+    embed = discord.Embed(
+        title="💡 Propozycje • ObsShop",
+        description=(
+            "Masz pomysł, co możemy ulepszyć na naszym serwerze Discord lub jakich **farm, setów, itemów czy usług** brakuje w ofercie **ObsShop**? Podziel się nim z nami!\n\n"
+            "**📋 Jak dodać własną propozycję?**\n"
+            "**1.** Wpisz na czacie komendę **`/propozycja`** i wyślij.\n"
+            "**2.** W okienku, które wyskoczy na ekranie, opisz dokładnie swój pomysł.\n"
+            "**3.** Kliknij **Wyślij** — bot automatycznie opublikuje Twoją propozycję w ramce i doda głosowanie (**👍** / **👎**).\n\n"
+            "**📌 Zasady:**\n"
+            "• Pisz konkretnie i kulturalnie — nie składaj propozycji dla żartów.\n"
+            "• Najlepsze propozycje z największą liczbą głosów **👍** wprowadzimy na serwer!"
+        ),
+        color=discord.Color.gold()
+    )
+    if interaction.guild.icon:
+        embed.set_thumbnail(url=interaction.guild.icon.url)
+    embed.set_footer(text="ObsShop • Tworzymy ten sklep razem z Wami!")
+    await target.send(embed=embed)
+    await interaction.response.send_message(f"✅ Wysłano instrukcję propozycji na {target.mention}!", ephemeral=True)
 
 @bot.tree.command(name="propozycja", description="Zgłoś własny pomysł na rozwój sklepu lub serwera")
 async def propozycja(interaction: discord.Interaction):
