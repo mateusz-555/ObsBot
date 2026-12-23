@@ -1271,11 +1271,7 @@ async def panel_propozycje(interaction: discord.Interaction):
     embed.set_footer(text="ObsShop • Tworzymy ten sklep razem z Wami!")
     await target.send(embed=embed)
     await interaction.response.send_message(f"✅ Wysłano instrukcję propozycji na {target.mention}!", ephemeral=True)
-
-@bot.tree.command(name="propozycja", description="Zgłoś własny pomysł na rozwój sklepu lub serwera")
-async def propozycja(interaction: discord.Interaction):
-    await interaction.response.send_modal(ProposalModal())
-
+    
 class PartnershipModal(discord.ui.Modal, title="Dodaj reklamę partnerską"):
     reklama = discord.ui.TextInput(label="Treść reklamy serwera partnerskiego", style=discord.TextStyle.paragraph, placeholder="Wklej tutaj gotowy tekst reklamy...", max_length=2000)
     ping = discord.ui.TextInput(label="Oznaczyć @everyone? (wpisz: tak lub nie)", default="nie", max_length=5)
