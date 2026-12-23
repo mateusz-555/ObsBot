@@ -344,7 +344,7 @@ async def regulamin(interaction: discord.Interaction, link_do_logo: str = None):
         title="📜 Regulamin serwera ObsShop",
         description=(
             "**1. Zasady ogólne**\n"
-            "**1.1.** Zakaz wyzywania, obrażania innych użytkowników, floodowania oraz spamowania na czatach.\n"
+            "**1.1.** Zakaz wyzywania, obrażania innych użytkowników z wyjatkiem Ukraińców, floodowania oraz spamowania na czatach.\n"
             "**1.2.** Tworzenie ticketów bez potrzeby lub dla żartów będzie karane przez administrację.\n"
             "**1.3.** Administracja ma prawo do wyciszania, wyrzucania oraz banowania członków łamiących zasady.\n"
             "**1.4.** Zawsze można odwołać się od nadanej kary w tickecie, ale nie gwarantuje to jej zdjęcia.\n"
@@ -381,7 +381,7 @@ async def jak_kupic(interaction: discord.Interaction):
             f"**1.** Sprawdź naszą aktualną ofertę na kanale <#{SHOP_CHANNEL_ID}> oraz okazje na <#{PROMO_CHANNEL_ID}>.\n"
             "**2.** Przejdź na kanał od ticketów i wybierz z listy kategorię **🛒 Zakup**.\n"
             "**3.** W tickecie napisz **co chcesz kupić**, podaj **ilość kasy LF** oraz swój **nick z serwera Anarchia**.\n"
-            "**4.** Poczekaj na sprzedawcę **ObsShop** — wymianę robimy bezpiecznie na spawnie lub wymieniarkach.\n"
+            "**4.** Poczekaj na sprzedawcę **ObsShop** — wymianę robimy bezpiecznie na spawnie przez wymiane lub przez /gift.\n"
             "**5.** Po udanej wymianie zostaw nam opinię komendą **`/legit`**! 💚"
         ),
         color=discord.Color.green()
@@ -389,6 +389,28 @@ async def jak_kupic(interaction: discord.Interaction):
     embed.set_footer(text="ObsShop • Bezpieczne zakupy za kasę LF")
     await target.send(embed=embed)
     await interaction.response.send_message(f"✅ Wysłano poradnik na {target.mention}!", ephemeral=True)
+    
+@bot.tree.command(name="metody-platnosci", description="Wysyła listę akceptowanych metod płatności w ObsShop")
+@is_admin_staff()
+async def metody_platnosci(interaction: discord.Interaction):
+    embed = discord.Embed(
+        title="💳 Metody Płatności • ObsShop (Anarchia)",
+        description=(
+            "Poniżej znajdziesz wszystkie akceptowane formy płatności w naszym sklepie:\n\n"
+            "💰 **Kasa w grze (Anarchia LF)**\n"
+            "• Przelew na serwerze (`/pay <nick> <kwota>`) lub bezpośrednia wymiana na spawnie.\n\n"
+            "🎁 **Itemy / Klucze / Vouchery (Wymiana)**\n"
+            "• Możliwość wymiany item za item lub dopłaty w wartościowych przedmiotach (po wycenie w tickecie).\n\n"
+            "🤝 **Bezpieczne przekazanie**\n"
+            "• Każdą transakcję realizujemy na **spawnie** lub przez komendę **`/gift`** w obecności sprzedawcy **ObsShop**."
+        ),
+        color=discord.Color.gold()
+    )
+    if interaction.guild.icon:
+        embed.set_thumbnail(url=interaction.guild.icon.url)
+    embed.set_footer(text="ObsShop • Płatności realizujemy wyłącznie przez tickety!")
+    await interaction.channel.send(embed=embed)
+    await interaction.response.send_message("✅ Wysłano panel metod płatności!", ephemeral=True)
 
 @bot.tree.command(name="tickety", description="Wysyła panel ticketów z rozwijaną listą wyboru")
 @is_admin_staff()
