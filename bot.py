@@ -212,15 +212,15 @@ async def on_raw_reaction_add(payload: discord.RawReactionActionEvent):
 
     emoji = str(payload.emoji)
     title = message.embeds[0].title or ""
-
     try:
         if emoji == "✅" and title == "Siema mordo":
             role = guild.get_role(VERIFY_ROLE_ID)
-            if role and role not in member.roles:
-                await member.add_roles(role, reason="Weryfikacja reakcją ✅")
+            if role and role in member.roles:
+                await member.remove_roles(role, reason="Odkliknięcie weryfikacji ✅")
+
         elif title == "Wybierz z czego chcesz otrzymywać powiadomienia":
             role_map = {
-                "📢": "Ogłoszenia",
+                "📢": "Ogłoszenia"
                 "📜": "Regulamin",
                 "🎁": "Konkursy",
                 "🤝": "Współpraca",
