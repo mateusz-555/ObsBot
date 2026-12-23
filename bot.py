@@ -441,7 +441,7 @@ class ObsShopBot(commands.Bot):
         self.add_view(CloseTicketView())
         self.add_view(CreateOfferPanelView())
         self.add_view(FilterOffersView())
-        self.add_view(OfferNotifyButtonView())
+        self.add_view(ProposalButtonView())
         self.daily_promo_check.start()
         await self.tree.sync()
 
@@ -966,7 +966,7 @@ class MarketModal(discord.ui.Modal, title="Ogłoszenie Sprzedam / Kupię (Ekipa)
         await target.send(content=content, embed=embed)
         await interaction.response.send_message(f"✅ Opublikowano ogłoszenie na {target.mention}!", ephemeral=True)
 
-@bot.tree.command(name="sprzedam", description="Wysyła ofertę ekipy na kanał #sprzedam-kupie")
+@bot.tree.command(name="sprzedam-kupie", description="Wysyła ofertę ekipy na kanał #sprzedam-kupie")
 @is_any_staff()
 async def sprzedam(interaction: discord.Interaction):
     await interaction.response.send_modal(MarketModal())
@@ -1221,6 +1221,15 @@ async def status_sklepu(interaction: discord.Interaction, stan: str, notatka: st
     await interaction.channel.send(embed=embed)
     await interaction.response.send_message("✅ Zaktualizowano status sklepu!", ephemeral=True)
 
+class ProposalButtonView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(label="Wyślij propozycję", style=discord.ButtonStyle.success, emoji="💡", custom_id="obsshop_proposal_btn")
+    async def open_proposal_modal(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_modal(ProposalModal())
+
+
 class ProposalModal(discord.ui.Modal, title="Wyślij propozycję dla ObsShop"):
     pomysl = discord.ui.TextInput(
         label="Twój pomysł (np. jakie farmy/sety dodać)",
@@ -1269,7 +1278,7 @@ async def panel_propozycje(interaction: discord.Interaction):
     if interaction.guild.icon:
         embed.set_thumbnail(url=interaction.guild.icon.url)
     embed.set_footer(text="ObsShop • Tworzymy ten sklep razem z Wami!")
-    await target.send(embed=embed)
+    await target.send(embed=embed, view=ProposalButtonView())
     await interaction.response.send_message(f"✅ Wysłano instrukcję propozycji na {target.mention}!", ephemeral=True)
     
 class PartnershipModal(discord.ui.Modal, title="Dodaj reklamę partnerską"):
