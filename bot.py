@@ -220,7 +220,7 @@ async def on_raw_reaction_add(payload: discord.RawReactionActionEvent):
 
         elif title == "Wybierz z czego chcesz otrzymywać powiadomienia":
             role_map = {
-                "📢": "Ogłoszenia"
+                "📢": "Ogłoszenia",
                 "📜": "Regulamin",
                 "🎁": "Konkursy",
                 "🤝": "Współpraca",
