@@ -1,42 +1,69 @@
 import random
 import os
+import io
+import re
 import asyncio
 import datetime
 from threading import Thread
 from flask import Flask
 import discord
 from discord import app_commands
-from discord.ext import commands
+from discord.ext import commands, tasks
 
 # ================= KONFIGURACJA KANAŁÓW I RÓL =================
 TOKEN = os.environ.get("TOKEN")
-VERIFY_ROLE_ID = 1579781423030861894        # Zweryfikowany
-WELCOME_CHANNEL_ID = 1579515820957106188     # #👋・powitania
-DROP_CHANNEL_ID = 1579839099223670834        # #🎉・dropy
-COMMANDS_CHANNEL_ID = 1580294198870151219    # #⚙️・komendy
-GIVEAWAY_CHANNEL_ID = 1579839224461398046    # #🎁・konkursy
-INVITES_CHANNEL_ID = 1579839191859077170     # #📨・sprawdz-zaproszenia
-SCAMERS_CHANNEL_ID = 1580286363045994606     # #🚫・scamerzy
-HOWTOBUY_CHANNEL_ID = 1580293524136534166    # #🛒・jak-kupic
-PROMO_CHANNEL_ID = 1580286395766022214       # #💛・przeceny
-AUTOROLE_CHANNEL_ID = 1579623771415781516    # #🔔・auto-role
-SHOP_CHANNEL_ID = 1579615781212389396        # #💰・cennik
-MARKET_CHANNEL_ID = 1585071772125106260      # #🛒・sprzedam-kupie
+VERIFY_ROLE_ID = 1579781423030861894            # Zweryfikowany
+WELCOME_CHANNEL_ID = 1579515820957106188         # #👋・powitania
+DROP_CHANNEL_ID = 1579839099223670834            # #🎉・dropy
+COMMANDS_CHANNEL_ID = 1580294198870151219        # #⚙️・komendy
+GIVEAWAY_CHANNEL_ID = 1579839224461398046        # #🎁・konkursy
+INVITES_CHANNEL_ID = 1579839191859077170         # #📨・sprawdz-zaproszenia
+SCAMERS_CHANNEL_ID = 1580286363045994606         # #🚫・scamerzy
+HOWTOBUY_CHANNEL_ID = 1580293524136534166        # #🛒・jak-kupic
+PROMO_CHANNEL_ID = 1580286395766022214           # #💛・przeceny
+AUTOROLE_CHANNEL_ID = 1579623771415781516        # #🔔・auto-role
+SHOP_CHANNEL_ID = 1579615781212389396            # #💰・cennik
+MARKET_CHANNEL_ID = 1585071772125106260          # #🛒・sprzedam-kupie
+PROMO_LOG_CHANNEL_ID = 1585099175123747017       # #📣・promo
+AD_CHANNEL_ID = 1585099909432873070              # #📢・reklama
+PLUS_MINUS_CHANNEL_ID = 1585103408980037813      # #📊・plusy-i-minusy
+TICKET_CATEGORY_ID = 1580691801491112069         # Kategoria na tickety
+
+# KANAŁY RYNKU I MIDDLEMANA:
+CREATE_OFFER_CHANNEL_ID = 1585103204440477848    # #stwórz-ogłoszenie
+MARKET_OFFERS_CHANNEL_ID = 1585103258613972992   # #oferty-rynek
+FILTER_OFFERS_CHANNEL_ID = 1585103344245014589   # #filtruj-oferty
+OFFER_NOTIFY_CHANNEL_ID = 1585103531877073079    # #powiadomienia-oferty
+
 LEGIT_CHANNEL_ID = 0
 SALES_LOG_CHANNEL_ID = 0
 
-STAFF_ROLE_IDS = [
+SELLER_ROLE_ID = 1579573517521911860             # Sprzedawca
+OWNER_DEPUTY_IDS = [
     1579516869482774528,  # Właściciel
     1579567875310751954,  # Zastępca
-    1579613251413479516,  # Administrator
-    1579573517521911860,  # Sprzedawca
 ]
 ADMIN_ROLE_IDS = [
     1579516869482774528,  # Właściciel
     1579567875310751954,  # Zastępca
     1579613251413479516,  # Administrator
 ]
+STAFF_ROLE_IDS = [
+    1579516869482774528,  # Właściciel
+    1579567875310751954,  # Zastępca
+    1579613251413479516,  # Administrator
+    1579573517521911860,  # Sprzedawca
+]
 # ==============================================================
+
+def is_owner_or_deputy():
+    async def predicate(interaction: discord.Interaction) -> bool:
+        user_roles = [r.id for r in interaction.user.roles]
+        if any(r_id in user_roles for r_id in OWNER_DEPUTY_IDS):
+            return True
+        await interaction.response.send_message("❌ Tej komendy może używać tylko **Właściciel** lub **Zastępca**!", ephemeral=True)
+        return False
+    return app_commands.check(predicate)
 
 def is_admin_staff():
     async def predicate(interaction: discord.Interaction) -> bool:
@@ -63,25 +90,85 @@ intents.members = True
 invite_cache = {}
 user_invite_stats = {}
 member_inviter = {}
+daily_promos = {}
+seller_minuses = {}
+last_settled_date = ""
+
+active_market_offers = {}
+offer_counter = 100
+
+def parse_price_value(price_text: str) -> int:
+    clean = price_text.lower().replace(" ", "").replace(",", ".")
+    match = re.search(r"(\d+(?:\.\d+)?)\s*(m|mln|k|tys)?", clean)
+    if not match:
+        return 0
+    num = float(match.group(1))
+    unit = match.group(2)
+    if unit in ["m", "mln"]:
+        num *= 1_000_000
+    elif unit in ["k", "tys"]:
+        num *= 1_000
+    return int(num)
 
 def get_stats(user_id: int):
     if user_id not in user_invite_stats:
         user_invite_stats[user_id] = {"joins": 0, "leaves": 0, "fake": 0, "bonus": 0}
     return user_invite_stats[user_id]
 
-async def get_or_create_role(guild: discord.Guild, role_name: str) -> discord.Role:
+async def get_or_create_role(guild: discord.Guild, role_name: str, exact: bool = False) -> discord.Role:
     for r in guild.roles:
-        if role_name.lower() in r.name.lower():
+        if exact and r.name.lower() == role_name.lower():
             return r
-    return await guild.create_role(name=f"Powiadomienia: {role_name}", reason="Auto-rola ObsShop")
+        if not exact and role_name.lower() in r.name.lower():
+            return r
+    name_to_make = role_name if exact else f"Powiadomienia: {role_name}"
+    return await guild.create_role(name=name_to_make, mentionable=True, reason="Auto-rola ObsShop")
+ticket_counter = 0
+
+class RenameTicketModal(discord.ui.Modal, title="Zmień nazwę ticketu"):
+    nowa_nazwa = discord.ui.TextInput(label="Nowa nazwa kanału", placeholder="np. zakup-farma-steve", max_length=50)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        clean_name = self.nowa_nazwa.value.lower().strip().replace(" ", "-")
+        await interaction.channel.edit(name=clean_name, reason=f"Zmiana nazwy przez {interaction.user}")
+        await interaction.response.send_message(f"✅ Zmieniono nazwę ticketu na **`#{clean_name}`**!", ephemeral=True)
 
 class CloseTicketView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
 
+    @discord.ui.button(label="Zmień nazwę", style=discord.ButtonStyle.secondary, emoji="✏️", custom_id="rename_ticket_btn")
+    async def rename_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
+        user_roles = [r.id for r in interaction.user.roles]
+        if not any(r_id in user_roles for r_id in OWNER_DEPUTY_IDS):
+            return await interaction.response.send_message("❌ Zmieniać nazwę ticketu może tylko **Właściciel** lub **Zastępca**!", ephemeral=True)
+        await interaction.response.send_modal(RenameTicketModal())
+
     @discord.ui.button(label="Zamknij ticket", style=discord.ButtonStyle.danger, emoji="🔒", custom_id="close_ticket_btn")
     async def close_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.send_message("🔒 Zamykanie ticketu...", ephemeral=True)
+        await interaction.response.send_message("🔒 Wysyłam zapis rozmowy na PV do klienta i zamykam ticket...", ephemeral=True)
+
+        lines = [f"=== ZAPIS TICKETU: #{interaction.channel.name} ===", f"Zamknął: {interaction.user} ({interaction.user.id})\n"]
+        async for msg in interaction.channel.history(limit=500, oldest_first=True):
+            time_str = msg.created_at.strftime("%Y-%m-%d %H:%M")
+            content = msg.content or ("[Embed / Załącznik]" if msg.embeds or msg.attachments else "")
+            lines.append(f"[{time_str}] {msg.author.name}: {content}")
+
+        transcript_text = "\n".join(lines)
+        embed_info = discord.Embed(
+            title="📁 Zapis rozmowy z ticketu • ObsShop",
+            description=f"Twój ticket **`#{interaction.channel.name}`** został zamknięty.\nPełny zapis rozmowy znajdziesz w załączniku poniżej.",
+            color=discord.Color.blurple()
+        )
+
+        for target in interaction.channel.overwrites:
+            if isinstance(target, discord.Member) and not target.bot:
+                try:
+                    file_obj = discord.File(io.BytesIO(transcript_text.encode("utf-8")), filename=f"ticket-{interaction.channel.name}.txt")
+                    await target.send(embed=embed_info, file=file_obj)
+                except discord.Forbidden:
+                    pass
+
         await interaction.channel.delete(reason=f"Ticket zamknięty przez {interaction.user}")
 
 class TicketSelect(discord.ui.Select):
@@ -95,12 +182,16 @@ class TicketSelect(discord.ui.Select):
         super().__init__(placeholder="Wybierz temat ticketu", min_values=1, max_values=1, options=options, custom_id="obsshop_ticket_select")
 
     async def callback(self, interaction: discord.Interaction):
+        global ticket_counter
         choice = self.values[0]
         guild = interaction.guild
-        channel_name = f"{choice}-{interaction.user.name}".lower().replace(" ", "-")
-        existing = discord.utils.get(guild.text_channels, name=channel_name)
-        if existing:
-            return await interaction.response.send_message(f"❌ Masz już otwarty taki ticket: {existing.mention}", ephemeral=True)
+
+        for ch in guild.text_channels:
+            if ch.category_id == TICKET_CATEGORY_ID and interaction.user in ch.overwrites:
+                return await interaction.response.send_message(f"❌ Masz już otwarty ticket: {ch.mention}", ephemeral=True)
+
+        ticket_counter += 1
+        channel_name = f"ticket-{ticket_counter:04d}"
 
         overwrites = {
             guild.default_role: discord.PermissionOverwrite(view_channel=False),
@@ -115,13 +206,14 @@ class TicketSelect(discord.ui.Select):
                 staff_mentions.append(role.mention)
 
         notes = {
-            "zakup": ("🛒 Ticket: ZAKUP (Anarchia LF)", f"Witaj {interaction.user.mention}!\n\n**Notatka przed zakupem:**\n• Napisz, **co dokładnie chcesz kupić**.\n• Podaj **ile kasy LF** oferujesz.\n• Podaj swój **nick z serwera Anarchia**.\n• Poczekaj na odpowiedź sprzedawcy **ObsShop**."),
-            "sprzedaz": ("💰 Ticket: SPRZEDAŻ (Anarchia LF)", f"Witaj {interaction.user.mention}!\n\n**Notatka dla sprzedającego:**\n• Napisz, **co chcesz sprzedać** i podaj cenę w **kasie LF**.\n• Wyślij screeny itemów.\n• Podaj swój **nick z serwera Anarchia**."),
-            "pomoc": ("🛠️ Ticket: POMOC", f"Witaj {interaction.user.mention}!\n\n**Notatka wsparcia:**\n• Opisz dokładnie swój problem lub pytanie.\n• Podaj swój **nick z gry**."),
-            "inne": ("📩 Ticket: INNE", f"Witaj {interaction.user.mention}!\n\n**Notatka:**\n• Opisz szczegółowo swoją sprawę lub propozycję współpracy.")
+            "zakup": (f"🛒 Ticket #{ticket_counter:04d}: ZAKUP (Anarchia LF)", f"Witaj {interaction.user.mention}!\n\n**Notatka przed zakupem:**\n• Napisz, **co dokładnie chcesz kupić**.\n• Podaj **ile kasy LF** oferujesz.\n• Podaj swój **nick z serwera Anarchia**.\n• Poczekaj na odpowiedź sprzedawcy **ObsShop**."),
+            "sprzedaz": (f"💰 Ticket #{ticket_counter:04d}: SPRZEDAŻ (Anarchia LF)", f"Witaj {interaction.user.mention}!\n\n**Notatka dla sprzedającego:**\n• Napisz, **co chcesz sprzedać** i podaj cenę w **kasie LF**.\n• Wyślij screeny itemów.\n• Podaj swój **nick z serwera Anarchia**."),
+            "pomoc": (f"🛠️ Ticket #{ticket_counter:04d}: POMOC", f"Witaj {interaction.user.mention}!\n\n**Notatka wsparcia:**\n• Opisz dokładnie swój problem lub pytanie.\n• Podaj swój **nick z gry**."),
+            "inne": (f"📩 Ticket #{ticket_counter:04d}: INNE", f"Witaj {interaction.user.mention}!\n\n**Notatka:**\n• Opisz szczegółowo swoją sprawę lub propozycję współpracy.")
         }
         title, desc = notes[choice]
-        channel = await guild.create_text_channel(name=channel_name, category=interaction.channel.category, overwrites=overwrites)
+        ticket_category = guild.get_channel(TICKET_CATEGORY_ID) or interaction.channel.category
+        channel = await guild.create_text_channel(name=channel_name, category=ticket_category, overwrites=overwrites)
         embed = discord.Embed(title=title, description=desc, color=discord.Color.green())
         embed.set_footer(text="ObsShop • System Ticketów Anarchia")
         await channel.send(content=f"{interaction.user.mention} " + " ".join(staff_mentions), embed=embed, view=CloseTicketView())
@@ -131,6 +223,135 @@ class TicketSelectView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
         self.add_item(TicketSelect())
+
+class OfferNotifyButtonView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(label="Powiadomienia o ofertach", style=discord.ButtonStyle.primary, emoji="🔔", custom_id="obsshop_offer_notify_btn")
+    async def toggle_offer_notify(self, interaction: discord.Interaction, button: discord.ui.Button):
+        role = await get_or_create_role(interaction.guild, "Powiadomienia o ofertach", exact=True)
+        try:
+            if role in interaction.user.roles:
+                await interaction.user.remove_roles(role, reason="Wyłączenie powiadomień o ofertach")
+                await interaction.response.send_message("🔕 Wyłączono powiadomienia o nowych ofertach na rynku.", ephemeral=True)
+            else:
+                await interaction.user.add_roles(role, reason="Włączenie powiadomień o ofertach")
+                await interaction.response.send_message("🔔 Włączono powiadomienia o nowych ofertach na rynku!", ephemeral=True)
+        except discord.Forbidden:
+            await interaction.response.send_message("❌ Przesuń rolę bota wyżej na liście ról!", ephemeral=True)
+
+class CreateOfferModal(discord.ui.Modal, title="Stwórz ogłoszenie sprzedaży"):
+    mc_nick = discord.ui.TextInput(label="Twój nick z Minecrafta", placeholder="np. Steve123", max_length=32)
+    nazwa = discord.ui.TextInput(label="Nazwa przedmiotu / usługi", placeholder="np. Wzmocniona elka / Farma 100x50", max_length=100)
+    opis = discord.ui.TextInput(label="Opis przedmiotu", style=discord.TextStyle.paragraph, placeholder="Opisz dokładnie co sprzedajesz...", max_length=1000)
+    cena = discord.ui.TextInput(label="Cena w kasie LF (lub: DO NEGOCJACJI)", placeholder="np. 50k LF lub DO NEGOCJACJI", max_length=50)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        global offer_counter
+        for oid, info in list(active_market_offers.items()):
+            if info["author_id"] == interaction.user.id:
+                return await interaction.response.send_message(
+                    f"❌ Masz już jedno aktywne ogłoszenie (**OFERTA #{oid}**)! Usuń je najpierw komendą `/usun-ogloszenie`.",
+                    ephemeral=True
+                )
+
+        market_ch = interaction.guild.get_channel(MARKET_OFFERS_CHANNEL_ID)
+        if not market_ch:
+            return await interaction.response.send_message("❌ Nie znaleziono kanału `#oferty-rynek`!", ephemeral=True)
+
+        offer_counter += 1
+        oid = offer_counter
+        price_raw = self.cena.value.strip()
+        price_num = parse_price_value(price_raw)
+        notify_role = await get_or_create_role(interaction.guild, "Powiadomienia o ofertach", exact=True)
+
+        embed = discord.Embed(
+            title=f"📦 {self.nazwa.value}",
+            description=f"```{self.opis.value}```",
+            color=discord.Color.purple(),
+            timestamp=discord.utils.utcnow()
+        )
+        embed.set_author(name="RYNEK • ObsShop", icon_url=interaction.guild.icon.url if interaction.guild.icon else None)
+        embed.add_field(name="Wystawione przez", value=interaction.user.mention, inline=True)
+        embed.add_field(name="MC:", value=f"`{self.mc_nick.value}`", inline=True)
+        embed.add_field(name="\u200b", value="\u200b", inline=True)
+        embed.add_field(name="CENA", value=f"**{price_raw.upper()}**", inline=True)
+        embed.add_field(name="OFERTA", value=f"**#{oid}**", inline=True)
+        embed.set_thumbnail(url=interaction.user.display_avatar.url)
+        embed.set_footer(text=f"Oferta sprzedaży #{oid} • ObsShop Rynek")
+
+        msg = await market_ch.send(
+            content=f"{notify_role.mention}\n**Oferta #{oid}** • dołącz do wątku pod ogłoszeniem, aby negocjować",
+            embed=embed
+        )
+
+        thread = await msg.create_thread(name=f"{self.nazwa.value[:80]} (#{oid})", auto_archive_duration=1440)
+        await thread.send(
+            f"👋 Witaj w wątku negocjacji **Oferty #{oid}** wystawionej przez {interaction.user.mention}!\n"
+            f"• Dogadaliście się co do ceny? Wpiszcie **`/ustaw`**, aby wezwać Middlemana z ekipy **ObsShop**.\n"
+            f"• Autor ogłoszenia może wyrzucić gracza komendą **`/wyrzuc @gracz`** lub zamknąć ofertę komendą **`/usun-ogloszenie`**."
+        )
+
+        active_market_offers[oid] = {
+            "author_id": interaction.user.id,
+            "mc_nick": self.mc_nick.value,
+            "title": self.nazwa.value,
+            "desc": self.opis.value,
+            "price_str": price_raw.upper(),
+            "price_num": price_num,
+            "msg_id": msg.id,
+            "thread_id": thread.id,
+            "created_at": discord.utils.utcnow().timestamp()
+        }
+        await interaction.response.send_message(f"✅ Wystawiono **Ofertę #{oid}** na {market_ch.mention}! Wątek: {thread.mention}", ephemeral=True)
+
+class CreateOfferPanelView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(label="Stwórz ogłoszenie sprzedaży", style=discord.ButtonStyle.success, emoji="📢", custom_id="obsshop_create_offer_btn")
+    async def open_offer_modal(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_modal(CreateOfferModal())
+
+class FilterOffersSelect(discord.ui.Select):
+    def __init__(self):
+        options = [
+            discord.SelectOption(label="Od najdroższych", value="expensive", emoji="📈", description="Najpierw najwyższe ceny"),
+            discord.SelectOption(label="Od najtańszych", value="cheap", emoji="📉", description="Najpierw najniższe ceny"),
+            discord.SelectOption(label="Od najnowszych", value="newest", emoji="✨", description="Najświeższe ogłoszenia na górze"),
+            discord.SelectOption(label="Od najstarszych", value="oldest", emoji="⏳", description="Najdłużej wystawione na górze"),
+        ]
+        super().__init__(placeholder="Wybierz sposób sortowania ofert...", min_values=1, max_values=1, options=options, custom_id="obsshop_filter_offers_select")
+
+    async def callback(self, interaction: discord.Interaction):
+        if not active_market_offers:
+            return await interaction.response.send_message("📭 Obecnie nie ma żadnych aktywnych ofert na rynku.", ephemeral=True)
+
+        mode = self.values[0]
+        items = list(active_market_offers.items())
+        if mode == "expensive":
+            items.sort(key=lambda x: x[1]["price_num"], reverse=True)
+            header = "📈 Oferty posortowane: Od najdroższych"
+        elif mode == "cheap":
+            items.sort(key=lambda x: (x[1]["price_num"] == 0, x[1]["price_num"]))
+            header = "📉 Oferty posortowane: Od najtańszych"
+        elif mode == "newest":
+            items.sort(key=lambda x: x[1]["created_at"], reverse=True)
+            header = "✨ Oferty posortowane: Od najnowszych"
+        else:
+            items.sort(key=lambda x: x[1]["created_at"])
+            header = "⏳ Oferty posortowane: Od najstarszych"
+
+        lines = [f"**#{oid}** | **{info['title']}** — `{info['price_str']}` | Wątek: <#{info['thread_id']}>" for oid, info in items[:15]]
+        embed = discord.Embed(title=header, description="\n".join(lines), color=discord.Color.purple())
+        embed.set_footer(text="Kliknij niebieski link wątku przy wybranej ofercie, aby dołączyć do negocjacji!")
+        await interaction.response.send_message(embed=embed, ephemeral=True)
+
+class FilterOffersView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+        self.add_item(FilterOffersSelect())
 
 class GiveawayView(discord.ui.View):
     def __init__(self, nagroda: str, wygrani: int, organizator: discord.Member):
@@ -153,6 +374,63 @@ class GiveawayView(discord.ui.View):
         embed.set_field_at(1, name="👥 Uczestnicy:", value=str(len(self.participants)), inline=True)
         await interaction.message.edit(embed=embed, view=self)
         await interaction.response.send_message(msg, ephemeral=True)
+        
+def get_pure_sellers(guild: discord.Guild) -> list[discord.Member]:
+    seller_role = guild.get_role(SELLER_ROLE_ID)
+    if not seller_role:
+        return []
+    pure_sellers = []
+    for member in seller_role.members:
+        if member.bot:
+            continue
+        user_role_ids = [r.id for r in member.roles]
+        # Pomija Właściciela, Zastępcę i Administratora (nawet jeśli mają rolę Sprzedawca)
+        if any(admin_id in user_role_ids for admin_id in ADMIN_ROLE_IDS):
+            continue
+        pure_sellers.append(member)
+    return pure_sellers
+
+async def run_daily_promo_settlement(guild: discord.Guild, date_str: str):
+    if not PLUS_MINUS_CHANNEL_ID:
+        return
+    pm_channel = guild.get_channel(PLUS_MINUS_CHANNEL_ID)
+    seller_role = guild.get_role(SELLER_ROLE_ID)
+    if not pm_channel or not seller_role:
+        return
+
+    sellers = get_pure_sellers(guild)
+    if not sellers:
+        return
+
+    day_record = daily_promos.get(date_str, {})
+    results = []
+
+    for member in sellers:
+        times = day_record.get(member.id, [])
+        if len(times) > 0:
+            results.append(f"➕ **PLUS** | {member.mention} — wysłał **{len(times)}x** promo (`{', '.join(times)}`)")
+        else:
+            seller_minuses[member.id] = seller_minuses.get(member.id, 0) + 1
+            m_count = seller_minuses[member.id]
+            if m_count >= 2:
+                try:
+                    await member.remove_roles(seller_role, reason="2 minusy za brak promo — automatyczna degradacja")
+                    seller_minuses[member.id] = 0
+                    results.append(f"➖ **MINUS (2/2 — LOTA!)** | {member.mention} — brak promo dzisiaj! **Zdegradowano z rangi Sprzedawca.**")
+                except discord.Forbidden:
+                    results.append(f"➖ **MINUS (2/2 — LOTA!)** | {member.mention} — brak promo dzisiaj! *(Przesuń rolę bota wyżej)*")
+            else:
+                results.append(f"➖ **MINUS ({m_count}/2)** | {member.mention} — brak promo dzisiaj! ⚠️ **Uwaga: 2 minusy = lota z rangi Sprzedawca!**")
+
+    embed = discord.Embed(
+        title=f"📊 Podsumowanie Promo • {date_str}",
+        description="\n\n".join(results),
+        color=discord.Color.gold()
+    )
+    embed.set_footer(text="ObsShop • Automatyczny system Plusów i Minusów (2 minusy = lota)")
+    mentions_all = " ".join(m.mention for m in sellers)
+    await pm_channel.send(content=mentions_all, embed=embed)
+
 class ObsShopBot(commands.Bot):
     def __init__(self):
         super().__init__(command_prefix="!", intents=intents)
@@ -160,13 +438,41 @@ class ObsShopBot(commands.Bot):
     async def setup_hook(self):
         self.add_view(TicketSelectView())
         self.add_view(CloseTicketView())
+        self.add_view(CreateOfferPanelView())
+        self.add_view(FilterOffersView())
+        self.add_view(OfferNotifyButtonView())
+        self.daily_promo_check.start()
         await self.tree.sync()
+
+    @tasks.loop(minutes=1)
+    async def daily_promo_check(self):
+        global last_settled_date
+        now_pl = discord.utils.utcnow() + datetime.timedelta(hours=1)
+        if now_pl.hour == 23 and now_pl.minute == 55:
+            date_str = now_pl.strftime("%d.%m.%Y")
+            if last_settled_date != date_str:
+                last_settled_date = date_str
+                for guild in self.guilds:
+                    await run_daily_promo_settlement(guild, date_str)
+
+    @daily_promo_check.before_loop
+    async def before_promo_check(self):
+        await self.wait_until_ready()
 
 bot = ObsShopBot()
 
 @bot.event
 async def on_ready():
+    global ticket_counter
     for guild in bot.guilds:
+        for ch in guild.text_channels:
+            if ch.name.startswith("ticket-"):
+                try:
+                    num = int(ch.name.split("-")[1])
+                    if num > ticket_counter:
+                        ticket_counter = num
+                except (IndexError, ValueError):
+                    pass
         try:
             invites = await guild.invites()
             invite_cache[guild.id] = {inv.code: inv.uses for inv in invites}
@@ -180,6 +486,31 @@ async def on_ready():
     print(f"Zalogowano jako {bot.user} | ObsShop 24/7 gotowy!")
 
 @bot.event
+async def on_message(message: discord.Message):
+    if message.author.bot or not message.guild:
+        return
+
+    if message.channel.id in [PROMO_LOG_CHANNEL_ID, AD_CHANNEL_ID]:
+        user_roles = [r.id for r in message.author.roles]
+        if SELLER_ROLE_ID in user_roles and not any(admin_id in user_roles for admin_id in ADMIN_ROLE_IDS):
+            is_forwarded = bool(getattr(message, "message_snapshots", None)) or (message.reference is not None)
+            has_text_or_image = len(message.content.strip()) > 10 or len(message.attachments) > 0
+
+            if is_forwarded or has_text_or_image:
+                now_pl = discord.utils.utcnow() + datetime.timedelta(hours=1)
+                date_str = now_pl.strftime("%d.%m.%Y")
+                time_str = now_pl.strftime("%H:%M")
+
+                day_record = daily_promos.setdefault(date_str, {})
+                day_record.setdefault(message.author.id, []).append(time_str)
+                try:
+                    await message.add_reaction("✅")
+                except discord.Forbidden:
+                    pass
+
+    await bot.process_commands(message)
+
+@bot.event
 async def on_invite_create(invite: discord.Invite):
     invite_cache.setdefault(invite.guild.id, {})[invite.code] = invite.uses
 
@@ -188,6 +519,27 @@ async def on_invite_delete(invite: discord.Invite):
     if invite.guild.id in invite_cache:
         invite_cache[invite.guild.id].pop(invite.code, None)
 
+@bot.tree.command(name="start", description="Rozpoczyna akcję promo i pinguje wyłącznie zwykłych sprzedawców")
+@is_owner_or_deputy()
+async def start_promo(interaction: discord.Interaction):
+    pm_channel = interaction.guild.get_channel(PLUS_MINUS_CHANNEL_ID) or interaction.channel
+    sellers = get_pure_sellers(interaction.guild)
+    if not sellers:
+        return await interaction.response.send_message("📊 Nie znaleziono żadnych zwykłych sprzedawców (bez rang administracyjnych).", ephemeral=True)
+
+    mentions = " ".join(m.mention for m in sellers)
+    embed = discord.Embed(
+        title="📣 START AKCJI PROMO • ObsShop",
+        description=(
+            f"Przypominamy o wrzuceniu reklamy serwera na <#{PROMO_LOG_CHANNEL_ID}> (screen lub przekazanie dalej z <#{AD_CHANNEL_ID}>)!\n\n"
+            "• **Podsumowanie dnia:** codziennie o **23:55**\n"
+            "• **Brak promo:** `➖ MINUS` (**2 minusy = automatyczna degradacja z rangi Sprzedawca!**)"
+        ),
+        color=discord.Color.green()
+    )
+    embed.set_footer(text=f"Uruchomił: {interaction.user.name}")
+    await pm_channel.send(content=mentions, embed=embed)
+    await interaction.response.send_message(f"✅ Wysłano ping startowy dla **{len(sellers)}** sprzedawców na {pm_channel.mention}!", ephemeral=True)
 @bot.event
 async def on_raw_reaction_add(payload: discord.RawReactionActionEvent):
     if payload.user_id == bot.user.id:
@@ -212,12 +564,12 @@ async def on_raw_reaction_add(payload: discord.RawReactionActionEvent):
 
     emoji = str(payload.emoji)
     title = message.embeds[0].title or ""
+
     try:
         if emoji == "✅" and title == "Siema mordo":
             role = guild.get_role(VERIFY_ROLE_ID)
-            if role and role in member.roles:
-                await member.remove_roles(role, reason="Odkliknięcie weryfikacji ✅")
-
+            if role and role not in member.roles:
+                await member.add_roles(role, reason="Weryfikacja reakcją ✅")
         elif title == "Wybierz z czego chcesz otrzymywać powiadomienia":
             role_map = {
                 "📢": "Ogłoszenia",
@@ -258,7 +610,11 @@ async def on_raw_reaction_remove(payload: discord.RawReactionActionEvent):
     title = message.embeds[0].title or ""
 
     try:
-        if title == "Wybierz z czego chcesz otrzymywać powiadomienia":
+        if emoji == "✅" and title == "Siema mordo":
+            role = guild.get_role(VERIFY_ROLE_ID)
+            if role and role in member.roles:
+                await member.remove_roles(role, reason="Odkliknięcie weryfikacji ✅")
+        elif title == "Wybierz z czego chcesz otrzymywać powiadomienia":
             role_map = {
                 "📢": "Ogłoszenia",
                 "📜": "Regulamin",
@@ -307,6 +663,142 @@ async def on_member_remove(member: discord.Member):
     channel = member.guild.get_channel(WELCOME_CHANNEL_ID)
     if channel:
         await channel.send(f"Gracz **{member.name}** opuścił serwer **ObsShop**. Żegnaj! 👋")
+
+# ================= KOMENDY RYNKU I MIDDLEMANA =================
+
+@bot.tree.command(name="panel-oferty", description="Wysyła panel tworzenia ogłoszeń na #stwórz-ogłoszenie")
+@is_admin_staff()
+async def panel_oferty(interaction: discord.Interaction):
+    target = interaction.guild.get_channel(CREATE_OFFER_CHANNEL_ID) or interaction.channel
+    embed = discord.Embed(
+        title="🛒 ObsShop • Oferty",
+        description=(
+            "**Masz coś do sprzedania? Wystaw to tutaj!**\n\n"
+            "**📋 Jak to działa?**\n"
+            f"**1.** Kliknij **Stwórz ogłoszenie sprzedaży** poniżej\n"
+            "**2.** Podaj nick z Minecrafta, nazwę, opis i cenę przedmiotu\n"
+            f"**3.** Ogłoszenie trafi na <#{MARKET_OFFERS_CHANNEL_ID}> z wątkiem do negocjacji\n"
+            "**4.** Dogadałeś się? Wpisz **`/ustaw`** w wątku — middleman przeprowadzi wymianę\n\n"
+            "**🤝 Bezpieczna wymiana**\n"
+            "Middleman odbiera przedmiot i zapłatę od obu stron, a potem przekazuje je dalej.\n"
+            "Prowizja: **1k + 2% wartości wymiany**\n\n"
+            "**📌 Zasady**\n"
+            "• Jedno aktywne ogłoszenie na osobę — usuniesz je **`/usun-ogloszenie`**\n"
+            "• Sprzedający może wyrzucić gracza z wątku komendą **`/wyrzuc`**"
+        ),
+        color=discord.Color.purple()
+    )
+    embed.set_footer(text="Handluj bezpiecznie — zawsze przez middlemana ObsShop.")
+    await target.send(embed=embed, view=CreateOfferPanelView())
+    await interaction.response.send_message(f"✅ Wysłano panel tworzenia ofert na {target.mention}!", ephemeral=True)
+
+@bot.tree.command(name="panel-filtruj", description="Wysyła panel przeglądania i sortowania ofert na #filtruj-oferty")
+@is_admin_staff()
+async def panel_filtruj(interaction: discord.Interaction):
+    target = interaction.guild.get_channel(FILTER_OFFERS_CHANNEL_ID) or interaction.channel
+    embed = discord.Embed(
+        title="🛍️ Przeglądaj oferty",
+        description=(
+            "Wybierz sortowanie z listy poniżej.\n\n"
+            "📈 **Od najdroższych**\n"
+            "Najpierw najwyższe ceny\n\n"
+            "📉 **Od najtańszych**\n"
+            "Najpierw najniższe ceny\n\n"
+            "✨ **Od najnowszych**\n"
+            "Najświeższe ogłoszenia na górze\n\n"
+            "⏳ **Od najstarszych**\n"
+            "Najdłużej wystawione na górze\n\n"
+            "💬 **Jak dołączyć?**\n"
+            "Wybierz ofertę z listy, a bot da Ci link prosto do jej wątku negocjacji."
+        ),
+        color=discord.Color.purple()
+    )
+    embed.set_footer(text="Widać tylko aktywne oferty — sprzedane i usunięte znikają same.")
+    await target.send(embed=embed, view=FilterOffersView())
+    await interaction.response.send_message(f"✅ Wysłano panel filtrowania ofert na {target.mention}!", ephemeral=True)
+
+@bot.tree.command(name="panel-powiadomienia-oferty", description="Wysyła przycisk powiadomień o ofertach na #powiadomienia-oferty")
+@is_admin_staff()
+async def panel_powiadomienia_oferty(interaction: discord.Interaction):
+    target = interaction.guild.get_channel(OFFER_NOTIFY_CHANNEL_ID) or interaction.channel
+    embed = discord.Embed(
+        title="🔔 ObsShop × Powiadomienia",
+        description=(
+            "❓ Jeśli chcesz otrzymywać powiadomienia o nowych ofertach na rynku, kliknij **przycisk** poniżej!\n\n"
+            "Kliknij ponownie, aby wyłączyć powiadomienia."
+        ),
+        color=discord.Color.dark_theme()
+    )
+    await target.send(embed=embed, view=OfferNotifyButtonView())
+    await interaction.response.send_message(f"✅ Wysłano panel powiadomień o ofertach na {target.mention}!", ephemeral=True)
+
+@bot.tree.command(name="ustaw", description="Wzywa Middlemana ObsShop do wątku negocjacji")
+async def ustaw(interaction: discord.Interaction):
+    if not isinstance(interaction.channel, discord.Thread) or interaction.channel.parent_id != MARKET_OFFERS_CHANNEL_ID:
+        return await interaction.response.send_message("❌ Tej komendy używaj wyłącznie wewnątrz wątku ogłoszenia na `#oferty-rynek`!", ephemeral=True)
+
+    staff_pings = " ".join(f"<@&{r_id}>" for r_id in STAFF_ROLE_IDS)
+    embed = discord.Embed(
+        title="🤝 Wezwano Middlemana • ObsShop",
+        description=(
+            f"{interaction.user.mention} prosi o przeprowadzenie bezpiecznej wymiany!\n\n"
+            "• Obie strony podają swoje **nicki z Minecrafta** oraz **co przekazują**.\n"
+            "• Middleman odbiera przedmiot oraz kasę LF (prowizja: **1k + 2%**), a następnie przekazuje dalej."
+        ),
+        color=discord.Color.gold()
+    )
+    await interaction.response.send_message(content=staff_pings, embed=embed)
+
+@bot.tree.command(name="wyrzuc", description="Autor ogłoszenia może wyrzucić gracza ze swojego wątku negocjacji")
+@app_commands.describe(gracz="Kogo wyrzucić z wątku")
+async def wyrzuc(interaction: discord.Interaction, gracz: discord.Member):
+    if not isinstance(interaction.channel, discord.Thread) or interaction.channel.parent_id != MARKET_OFFERS_CHANNEL_ID:
+        return await interaction.response.send_message("❌ Tej komendy używaj wyłącznie w wątku ogłoszenia!", ephemeral=True)
+
+    offer_entry = next((info for info in active_market_offers.values() if info["thread_id"] == interaction.channel.id), None)
+    user_roles = [r.id for r in interaction.user.roles]
+    is_staff = any(r_id in user_roles for r_id in ADMIN_ROLE_IDS)
+
+    if not offer_entry or (offer_entry["author_id"] != interaction.user.id and not is_staff):
+        return await interaction.response.send_message("❌ Tylko autor tego ogłoszenia może wyrzucać graczy z wątku!", ephemeral=True)
+
+    await interaction.channel.remove_user(gracz)
+    await interaction.response.send_message(f"👢 Wyrzucono użytkownika {gracz.mention} z tego wątku negocjacji.")
+
+@bot.tree.command(name="usun-ogloszenie", description="Usuwa Twoje ogłoszenie z rynku i zamyka wątek")
+async def usun_ogloszenie(interaction: discord.Interaction):
+    user_roles = [r.id for r in interaction.user.roles]
+    is_staff = any(r_id in user_roles for r_id in ADMIN_ROLE_IDS)
+
+    found_oid = None
+    for oid, info in list(active_market_offers.items()):
+        if isinstance(interaction.channel, discord.Thread) and info["thread_id"] == interaction.channel.id:
+            if info["author_id"] == interaction.user.id or is_staff:
+                found_oid = oid
+                break
+        elif info["author_id"] == interaction.user.id:
+            found_oid = oid
+            break
+
+    if not found_oid:
+        return await interaction.response.send_message("❌ Nie masz żadnego aktywnego ogłoszenia do usunięcia!", ephemeral=True)
+
+    info = active_market_offers.pop(found_oid)
+    market_ch = interaction.guild.get_channel(MARKET_OFFERS_CHANNEL_ID)
+    if market_ch:
+        try:
+            msg = await market_ch.fetch_message(info["msg_id"])
+            await msg.delete()
+        except discord.NotFound:
+            pass
+
+    thread = interaction.guild.get_thread(info["thread_id"])
+    await interaction.response.send_message(f"🗑️ Usunięto **Ofertę #{found_oid}** z rynku!", ephemeral=True)
+    if thread:
+        await thread.edit(archived=True, locked=True)
+
+# ================= PANEL SERWERA: WERYFIKACJA, AUTO-ROLE, REGULAMIN, JAK KUPIĆ, PŁATNOŚCI =================
+
 @bot.tree.command(name="weryfikacja", description="Wysyła panel weryfikacji z reakcją ✅")
 @is_admin_staff()
 async def weryfikacja(interaction: discord.Interaction):
@@ -333,7 +825,6 @@ async def autorole(interaction: discord.Interaction):
     msg = await target.send(embed=embed)
     for emoji in ["📢", "📜", "🎁", "🤝", "💰"]:
         await msg.add_reaction(emoji)
-
     await interaction.response.send_message(f"✅ Wysłano panel auto-ról na {target.mention}!", ephemeral=True)
 
 @bot.tree.command(name="regulamin", description="Wysyła regulamin serwera ObsShop z logo na dole")
@@ -344,7 +835,7 @@ async def regulamin(interaction: discord.Interaction, link_do_logo: str = None):
         title="📜 Regulamin serwera ObsShop",
         description=(
             "**1. Zasady ogólne**\n"
-            "**1.1.** Zakaz wyzywania, obrażania innych użytkowników z wyjatkiem Ukraińców, floodowania oraz spamowania na czatach.\n"
+            "**1.1.** Zakaz wyzywania, obrażania innych użytkowników wyjątkiem Ukrainców, floodowania oraz spamowania na czatach.\n"
             "**1.2.** Tworzenie ticketów bez potrzeby lub dla żartów będzie karane przez administrację.\n"
             "**1.3.** Administracja ma prawo do wyciszania, wyrzucania oraz banowania członków łamiących zasady.\n"
             "**1.4.** Zawsze można odwołać się od nadanej kary w tickecie, ale nie gwarantuje to jej zdjęcia.\n"
@@ -353,7 +844,7 @@ async def regulamin(interaction: discord.Interaction, link_do_logo: str = None):
             "**1.7.** Zakaz reklamowania innych serwerów i sklepów bez zgody Właściciela.\n"
             "**1.8.** Zakaz wysyłania podejrzanych linków, wirusów oraz ofert z niewiarygodnych stron.\n\n"
             "**2. Bezpieczeństwo i handel (Anarchia LF)**\n"
-            "**2.1.** Regulamin może zostać zaktualizowany przez administrację — śledź kanał ogłoszeń.\n"
+            "**2.1.** Regulamin może zostać zaktualowany przez administrację — śledź kanał ogłoszeń.\n"
             "**2.2.** Nie udostępniaj swoich danych osobowych ani haseł.\n"
             "**2.3.** Zakaz ustawiania obraźliwych avatarów, banerów oraz nicków.\n"
             "**2.4.** Organizowanie konkursów lub turniejów wymaga zgody Właściciela lub Administratora.\n"
@@ -364,13 +855,12 @@ async def regulamin(interaction: discord.Interaction, link_do_logo: str = None):
         ),
         color=discord.Color.purple()
     )
-
     logo_url = link_do_logo or (interaction.guild.icon.url if interaction.guild.icon else None)
     if logo_url:
         embed.set_image(url=logo_url)
-
     await interaction.channel.send(embed=embed)
     await interaction.response.send_message("✅ Wysłano regulamin!", ephemeral=True)
+
 @bot.tree.command(name="jak-kupic", description="Wysyła gotowy poradnik jak kupić na kanał #jak-kupić")
 @is_admin_staff()
 async def jak_kupic(interaction: discord.Interaction):
@@ -381,7 +871,7 @@ async def jak_kupic(interaction: discord.Interaction):
             f"**1.** Sprawdź naszą aktualną ofertę na kanale <#{SHOP_CHANNEL_ID}> oraz okazje na <#{PROMO_CHANNEL_ID}>.\n"
             "**2.** Przejdź na kanał od ticketów i wybierz z listy kategorię **🛒 Zakup**.\n"
             "**3.** W tickecie napisz **co chcesz kupić**, podaj **ilość kasy LF** oraz swój **nick z serwera Anarchia**.\n"
-            "**4.** Poczekaj na sprzedawcę **ObsShop** — wymianę robimy bezpiecznie na spawnie przez wymiane lub przez /gift.\n"
+            "**4.** Poczekaj na sprzedawcę **ObsShop** — robimy wymianę na **spawnie** lub przez **`/gift`**.\n"
             "**5.** Po udanej wymianie zostaw nam opinię komendą **`/legit`**! 💚"
         ),
         color=discord.Color.green()
@@ -389,7 +879,7 @@ async def jak_kupic(interaction: discord.Interaction):
     embed.set_footer(text="ObsShop • Bezpieczne zakupy za kasę LF")
     await target.send(embed=embed)
     await interaction.response.send_message(f"✅ Wysłano poradnik na {target.mention}!", ephemeral=True)
-    
+
 @bot.tree.command(name="metody-platnosci", description="Wysyła listę akceptowanych metod płatności w ObsShop")
 @is_admin_staff()
 async def metody_platnosci(interaction: discord.Interaction):
@@ -423,6 +913,8 @@ async def tickety(interaction: discord.Interaction):
     embed.set_footer(text="ObsShop • System Ticketów Anarchia")
     await interaction.channel.send(embed=embed, view=TicketSelectView())
     await interaction.response.send_message("✅ Wysłano panel ticketów!", ephemeral=True)
+
+# ================= SKLEP, PRZECENY, SCAMERZY, LEGIT, LOGI =================
 
 class ShopModal(discord.ui.Modal, title="Ustaw cennik ObsShop (#cennik)"):
     naglowek = discord.ui.TextInput(label="Tytuł oferty", default="💰 Cennik ObsShop • Anarchia LF", max_length=100)
@@ -459,8 +951,9 @@ class PromoModal(discord.ui.Modal, title="Dodaj przecenę (#przeceny)"):
 async def przecena(interaction: discord.Interaction):
     await interaction.response.send_modal(PromoModal())
 
-class MarketModal(discord.ui.Modal, title="Ogłoszenie Sprzedam / Kupię"):
+class MarketModal(discord.ui.Modal, title="Ogłoszenie Sprzedam / Kupię (Ekipa)"):
     typ = discord.ui.TextInput(label="Typ (SPRZEDAM lub KUPIĘ)", default="SPRZEDAM", max_length=20)
+
     tresc = discord.ui.TextInput(label="Opis oferty i cena w LF", style=discord.TextStyle.paragraph, placeholder="np. Zrobię farmę skorupy żółwia na zamówienie — 25k LF.", max_length=1500)
     ping = discord.ui.TextInput(label="Czy oznaczyć @everyone? (tak lub nie)", default="nie", max_length=5)
 
@@ -472,7 +965,7 @@ class MarketModal(discord.ui.Modal, title="Ogłoszenie Sprzedam / Kupię"):
         await target.send(content=content, embed=embed)
         await interaction.response.send_message(f"✅ Opublikowano ogłoszenie na {target.mention}!", ephemeral=True)
 
-@bot.tree.command(name="sprzedam", description="Wysyła ofertę na kanał #sprzedam-kupie")
+@bot.tree.command(name="sprzedam", description="Wysyła ofertę ekipy na kanał #sprzedam-kupie")
 @is_any_staff()
 async def sprzedam(interaction: discord.Interaction):
     await interaction.response.send_modal(MarketModal())
@@ -538,6 +1031,8 @@ class SalesLogModal(discord.ui.Modal, title="Zapisz sprzedaż (Podatek 25%)"):
 async def log_sprzedazy(interaction: discord.Interaction):
     await interaction.response.send_modal(SalesLogModal())
 
+# ================= KONKURSY, DROP (5K-15K LF + RABATY), INVITES =================
+
 @bot.tree.command(name="konkurs", description="Tworzy konkurs na kanale #konkursy")
 @app_commands.describe(nagroda="Co jest do wygrania", czas_minuty="Czas w minutach (np. 60)", wygrani="Liczba zwycięzców")
 @is_admin_staff()
@@ -579,12 +1074,44 @@ async def drop(interaction: discord.Interaction):
     if interaction.channel_id != DROP_CHANNEL_ID:
         interaction.command.reset_cooldown(interaction)
         return await interaction.response.send_message(f"Nieprawidłowy kanał! Użyj tej komendy na <#{DROP_CHANNEL_ID}>.")
-    nagrody = ["Promocja -5%", "Promocja -10%", "Promocja -15%", "Promocja -20%", "Promocja -25%", "Promocja -30%", "Promocja -35%", "Promocja -40%", "własna rola"]
+
+    nagrody = [
+        "5k LF do wydania w sklepie",
+        "Promocja -5%",
+        "Promocja -10%",
+        "8k LF do wydania w sklepie",
+        "Promocja -15%",
+        "10k LF do wydania w sklepie",
+        "Promocja -20%",
+        "12k LF do wydania w sklepie",
+        "Promocja -25%",
+        "Promocja -30%",
+        "15k LF do wydania w sklepie",
+        "Promocja -35%",
+        "Promocja -40%",
+        "własna rola",
+    ]
+    wagi = [22, 20, 16, 12, 9, 7, 5, 3, 2, 1.5, 1.0, 0.7, 0.5, 0.3]
+
     if random.random() < 0.30:
-        wygrana = random.choice(nagrody)
-        embed = discord.Embed(title="✅ Wygrana", description=f"🥇 **Nagroda: {wygrana}**\n\n{interaction.user.mention}\nAby odebrać nagrodę stwórz ticket 📩 i wyślij screena tej wiadomości 📬\n\n🎮 | **Komenda /drop**\n🎲 | Można używać co 2h", color=discord.Color.green())
+        wygrana = random.choices(nagrody, weights=wagi, k=1)[0]
+        embed = discord.Embed(
+            title="✅ Wygrana",
+            description=(
+                f"🥇 **Nagroda: {wygrana}**\n\n"
+                f"{interaction.user.mention}\n"
+                "Aby odebrać nagrodę stwórz ticket 📩 i wyślij screena tej wiadomości 📬\n\n"
+                "🎮 | **Komenda /drop**\n"
+                "🎲 | Można używać co 2h"
+            ),
+            color=discord.Color.green()
+        )
     else:
-        embed = discord.Embed(title="[X] Przegrana", description="🎮 | **Komenda /drop**\n🎲 | Można używać co 2h", color=discord.Color.red())
+        embed = discord.Embed(
+            title="[X] Przegrana",
+            description="🎮 | **Komenda /drop**\n🎲 | Można używać co 2h",
+            color=discord.Color.red()
+        )
     embed.set_footer(text="ObsShop")
     await interaction.response.send_message(embed=embed)
 
@@ -614,8 +1141,127 @@ async def invites_bonus(interaction: discord.Interaction, uzytkownik: discord.Me
     stats = get_stats(uzytkownik.id)
     stats["bonus"] += ilosc
     await interaction.response.send_message(f"✅ Zmieniono bonusowe zaproszenia dla {uzytkownik.mention} o **{ilosc}** (obecnie: **{stats['bonus']}**).", ephemeral=True)
+# ================= REKLAMY SPRZEDAWCÓW, STATUS, PARTNERSTWO, PROPOZYCJE, RABAT =================
 
-@bot.tree.command(name="kolor", description="Zmień kolor swojego nicku na serwerze")
+@bot.tree.command(name="reklama", description="Sprawdza, kto ze sprzedawców zapromował serwer w wybranym dniu")
+@app_commands.describe(dzien="Wpisz datę DD.MM.RRRR (np. 23.12.2026) — zostaw puste dla dzisiejszego dnia")
+@is_owner_or_deputy()
+async def reklama(interaction: discord.Interaction, dzien: str = None):
+    now_pl = discord.utils.utcnow() + datetime.timedelta(hours=1)
+    target_date = dzien.strip() if dzien else now_pl.strftime("%d.%m.%Y")
+
+    sellers = get_pure_sellers(interaction.guild)
+    if not sellers:
+        return await interaction.response.send_message("📊 Nie znaleziono żadnych zwykłych sprzedawców (bez rang administracyjnych).", ephemeral=True)
+
+    day_record = daily_promos.get(target_date, {})
+    promoted = []
+    not_promoted = []
+
+    for member in sellers:
+        times = day_record.get(member.id, [])
+        m_count = seller_minuses.get(member.id, 0)
+        if times:
+            times_txt = ", ".join(times)
+            promoted.append(f"✅ {member.mention} — **{len(times)}x** (`{times_txt}`) | Minusy: `{m_count}/2`")
+        else:
+            not_promoted.append(f"❌ {member.mention} | Minusy: `{m_count}/2`")
+
+    embed = discord.Embed(title=f"📣 Raport Reklam Sprzedawców • {target_date}", color=discord.Color.gold())
+    embed.add_field(name=f"✅ Zapromowali serwer ({len(promoted)}):", value="\n".join(promoted) if promoted else "Nikt tego dnia nie zapromował.", inline=False)
+    embed.add_field(name=f"❌ Nie zapromowali ({len(not_promoted)}):", value="\n".join(not_promoted) if not_promoted else "Wszyscy sprzedawcy zapromowali! 🎉", inline=False)
+    embed.set_footer(text="ObsShop • Codzienne rozliczanie o 23:55 (2 minusy = lota)")
+    await interaction.response.send_message(embed=embed)
+
+@bot.tree.command(name="minus-reset", description="Zeruje minusy wybranemu sprzedawcy")
+@app_commands.describe(sprzedawca="Wybierz sprzedawcę")
+@is_owner_or_deputy()
+async def minus_reset(interaction: discord.Interaction, sprzedawca: discord.Member):
+    seller_minuses[sprzedawca.id] = 0
+    await interaction.response.send_message(f"✅ Wyzerowano minusy dla {sprzedawca.mention} (obecnie `0/2`).", ephemeral=True)
+
+@bot.tree.command(name="rozlicz-dzien", description="Ręcznie wysyła podsumowanie plusów/minusów za dzisiaj na #plusy-i-minusy")
+@is_owner_or_deputy()
+async def rozlicz_dzien(interaction: discord.Interaction):
+    now_pl = discord.utils.utcnow() + datetime.timedelta(hours=1)
+    date_str = now_pl.strftime("%d.%m.%Y")
+    await run_daily_promo_settlement(interaction.guild, date_str)
+    await interaction.response.send_message(f"✅ Wysłano podsumowanie za **{date_str}** na kanał <#{PLUS_MINUS_CHANNEL_ID}>!", ephemeral=True)
+
+@bot.tree.command(name="rabat", description="Oblicza cenę po zniżce z /drop (tylko Właściciel i Zastępca)")
+@app_commands.describe(cena="Cena podstawowa (np. 50000 lub 50k)", procent="Procent zniżki (np. 25)")
+@is_owner_or_deputy()
+async def rabat(interaction: discord.Interaction, cena: str, procent: app_commands.Range[int, 1, 95]):
+    try:
+        cena_liczba = int(cena.lower().replace(" ", "").replace("k", "000"))
+    except ValueError:
+        return await interaction.response.send_message("❌ Wpisz poprawną kwotę (np. `50000` lub `50k`)!", ephemeral=True)
+    znizka = int(cena_liczba * (procent / 100))
+    do_zaplaty = cena_liczba - znizka
+    embed = discord.Embed(title=f"🏷️ Kalkulator Rabatu (-{procent}%) • ObsShop", color=discord.Color.green())
+    embed.add_field(name="💰 Cena przed rabatem:", value=f"**{cena_liczba:,}** LF".replace(",", " "), inline=True)
+    embed.add_field(name=f"🎁 Zniżka (-{procent}%):", value=f"-**{znizka:,}** LF".replace(",", " "), inline=True)
+    embed.add_field(name="✅ Do zapłaty:", value=f"**{do_zaplaty:,}** LF".replace(",", " "), inline=False)
+    await interaction.response.send_message(embed=embed)
+
+@bot.tree.command(name="status-sklepu", description="Ustawia status pracy sklepu (tylko Właściciel i Zastępca)")
+@app_commands.describe(stan="Wybierz status sklepu", notatka="Opcjonalny dopisek")
+@app_commands.choices(stan=[
+    app_commands.Choice(name="🟢 SKLEP OTWARTY", value="otwarty"),
+    app_commands.Choice(name="🔴 SKLEP ZAMKNIĘTY", value="zamkniety"),
+])
+@is_owner_or_deputy()
+async def status_sklepu(interaction: discord.Interaction, stan: str, notatka: str = None):
+    if stan == "otwarty":
+        embed = discord.Embed(title="🟢 OBS-SHOP JEST TERAZ OTWARTY!", description=notatka or "Sprzedawcy są online! Otwórz ticket w kategorii **Zakup**, aby szybko kupić itemy za kasę LF.", color=discord.Color.green())
+    else:
+        embed = discord.Embed(title="🔴 OBS-SHOP JEST TERAZ ZAMKNIĘTY", description=notatka or "Aktualnie mamy przerwę. Możesz otworzyć ticket — zrealizujemy Twoje zamówienie, gdy tylko wrócimy!", color=discord.Color.red())
+    embed.set_footer(text=f"Zaktualizował: {interaction.user.name}")
+    await interaction.channel.send(embed=embed)
+    await interaction.response.send_message("✅ Zaktualizowano status sklepu!", ephemeral=True)
+
+class ProposalModal(discord.ui.Modal, title="Wyślij propozycję dla ObsShop"):
+    pomysl = discord.ui.TextInput(label="Twój pomysł (np. jakie farmy/sety dodać)", style=discord.TextStyle.paragraph, placeholder="Opisz dokładnie swoją propozycję...", max_length=1500)
+    async def on_submit(self, interaction: discord.Interaction):
+        embed = discord.Embed(title="💡 Nowa propozycja gracza!", description=self.pomysl.value, color=discord.Color.gold())
+        embed.set_author(name=interaction.user.name, icon_url=interaction.user.display_avatar.url)
+        embed.set_footer(text="Zagłosuj reakcjami 👍 lub 👎 poniżej!")
+        msg = await interaction.channel.send(embed=embed)
+        await msg.add_reaction("👍")
+        await msg.add_reaction("👎")
+        await interaction.response.send_message("✅ Twoja propozycja została opublikowana!", ephemeral=True)
+
+@bot.tree.command(name="propozycja", description="Zgłoś własny pomysł na rozwój sklepu lub serwera")
+async def propozycja(interaction: discord.Interaction):
+    await interaction.response.send_modal(ProposalModal())
+
+class PartnershipModal(discord.ui.Modal, title="Dodaj reklamę partnerską"):
+    reklama = discord.ui.TextInput(label="Treść reklamy serwera partnerskiego", style=discord.TextStyle.paragraph, placeholder="Wklej tutaj gotowy tekst reklamy...", max_length=2000)
+    ping = discord.ui.TextInput(label="Oznaczyć @everyone? (wpisz: tak lub nie)", default="nie", max_length=5)
+    async def on_submit(self, interaction: discord.Interaction):
+        embed = discord.Embed(title="🤝 NOWE PARTNERSTWO • ObsShop", description=self.reklama.value, color=discord.Color.blurple())
+        embed.set_footer(text=f"Partnerstwo zrealizował: {interaction.user.name}")
+        content = "@everyone" if self.ping.value.lower() == "tak" else None
+        await interaction.channel.send(content=content, embed=embed)
+        await interaction.response.send_message("✅ Opublikowano partnerstwo!", ephemeral=True)
+
+@bot.tree.command(name="partnerstwo", description="Publikuje reklamę partnerską (tylko Właściciel i Zastępca)")
+@is_owner_or_deputy()
+async def partnerstwo(interaction: discord.Interaction):
+    await interaction.response.send_modal(PartnershipModal())
+# ================= KOLOR NICKU, NAZWA TICKETU I MODERACJA =================
+
+@bot.tree.command(name="nazwa-ticketu", description="Zmienia nazwę obecnego ticketu (tylko Właściciel i Zastępca)")
+@app_commands.describe(nowa_nazwa="Nowa nazwa kanału ticketu")
+@is_owner_or_deputy()
+async def nazwa_ticketu(interaction: discord.Interaction, nowa_nazwa: str):
+    if interaction.channel.category_id != TICKET_CATEGORY_ID:
+        return await interaction.response.send_message("❌ Tej komendy używaj wyłącznie na kanale ticketu!", ephemeral=True)
+    clean_name = nowa_nazwa.lower().strip().replace(" ", "-")
+    await interaction.channel.edit(name=clean_name, reason=f"Zmiana nazwy ticketu przez {interaction.user}")
+    await interaction.response.send_message(f"✅ Zmieniono nazwę ticketu na **`#{clean_name}`**!", ephemeral=True)
+
+@bot.tree.command(name="kolor", description="Zmień kolor swojego nicku (Właściciel, Zastępca, Administrator)")
 @app_commands.describe(wybor="Wybierz kolor", wlasny_hex="Opcjonalnie kod HEX (np. #ff0055)")
 @app_commands.choices(wybor=[
     app_commands.Choice(name="🔴 Czerwony", value="#e74c3c"),
@@ -629,9 +1275,8 @@ async def invites_bonus(interaction: discord.Interaction, uzytkownik: discord.Me
     app_commands.Choice(name="⚫ Czarny", value="#111111"),
     app_commands.Choice(name="❌ Usuń kolor", value="usun"),
 ])
+@is_admin_staff()
 async def kolor(interaction: discord.Interaction, wybor: str, wlasny_hex: str = None):
-    if interaction.channel_id != COMMANDS_CHANNEL_ID:
-        return await interaction.response.send_message(f"Nieprawidłowy kanał! Użyj tej komendy na <#{COMMANDS_CHANNEL_ID}>.", ephemeral=True)
     await interaction.response.defer(ephemeral=True)
     guild = interaction.guild
     member = interaction.user
@@ -765,3 +1410,4 @@ def run_web():
 
 Thread(target=run_web, daemon=True).start()
 bot.run(TOKEN)
+
