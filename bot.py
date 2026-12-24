@@ -627,13 +627,13 @@ async def on_message(message: discord.Message):
                 except discord.Forbidden:
                     pass
 
-        if message.channel.category_id == TICKET_CATEGORY_ID and len(message.attachments) > 0:
+       if message.channel.category_id == TICKET_CATEGORY_ID and len(message.attachments) > 0:
             prize = None
             found_msg_id = None
             drop_ch = message.guild.get_channel(DROP_CHANNEL_ID)
             if drop_ch:
-            async for hist_msg in drop_ch.history(limit=80):
-                if hist_msg.author.id == bot.user.id and hist_msg.embeds and hist_msg.id not in claimed_drop_msg_ids:
+                async for hist_msg in drop_ch.history(limit=80):
+                    if hist_msg.author.id == bot.user.id and hist_msg.embeds and hist_msg.id not in claimed_drop_msg_ids:
                     emb = hist_msg.embeds[0]
                     if emb.title == "✅ Wygrana" and message.author.mention in (emb.description or ""):
                         for line in (emb.description or "").splitlines():
