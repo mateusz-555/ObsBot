@@ -627,6 +627,62 @@ async def on_message(message: discord.Message):
                 except discord.Forbidden:
                     pass
 
+        if message.channel.category_id == TICKET_CATEGORY_ID and len(message.attachments) > 0:
+            prize = None
+            found_msg_id = None
+            drop_ch = message.guild.get_channel(DROP_CHANNEL_ID)
+            if drop_ch:
+            async for hist_msg in drop_ch.history(limit=80):
+                if hist_msg.author.id == bot.user.id and hist_msg.embeds and hist_msg.id not in claimed_drop_msg_ids:
+                    emb = hist_msg.embeds[0]
+                    if emb.title == "✅ Wygrana" and message.author.mention in (emb.description or ""):
+                        for line in (emb.description or "").splitlines():
+                            if "Nagroda:" in line:
+                                prize = line.split("Nagroda:")[1].replace("*", "").strip()
+                                found_msg_id = hist_msg.id
+                                break
+                        if prize:
+                            break
+
+        if not prize:
+            return await message.channel.send(
+                f"❌ **Coś jest nie tak!** {message.author.mention}, nie znalazłem żadnej nowej wygranej przypisanej do Twojego konta na kanale <#{DROP_CHANNEL_ID}> (albo ta nagroda została już odebrana). Upewnij się, że wysyłasz właściwy screen!"
+            )
+        unique_role_names = ["Szczęściarz", "VIP", "Elita", "Legenda Ana Shop"]
+        matched_role_name = next((r_name for r_name in unique_role_names if r_name.lower() in prize.lower()), None)
+
+        if matched_role_name:
+            target_role = next((r for r in message.guild.roles if matched_role_name.lower() in r.name.lower()), None)
+            if target_role:
+                try:
+                    await message.author.add_roles(target_role, reason="Automatyczny odbiór unikalnej rangi z /drop")
+                    claimed_drop_msg_ids.add(found_msg_id)
+                    last_drop_wins.pop(message.author.id, None)
+                    await message.channel.send(
+                        f"✅ {message.author.mention}, dostałeś swoją unikalną rangę {target_role.mention}! 🔒 Ticket zamknie się automatycznie za **15 sekund**, a zapis rozmowy wyślę Ci na PV."
+                    )
+                    asyncio.create_task(auto_close_ticket_after_15s(message.channel, message.author))
+                except discord.Forbidden:
+                    await message.channel.send("❌ Przesuń rolę bota `Admin ObsShop` wyżej niż rangi nagród!")
+        elif "kolor nicku" in prize.lower():
+            claimed_drop_msg_ids.add(found_msg_id)
+            view = discord.ui.View(timeout=None)
+            btn = discord.ui.Button(label="🎨 Ustaw swój kolor nicku", style=discord.ButtonStyle.primary)
+            btn.callback = lambda inter: inter.response.send_modal(ClaimColorModal())
+            view.add_item(btn)
+            await message.channel.send(f"✅ Screen i kanał `/drop` zweryfikowane (**{prize}**)! Kliknij przycisk poniżej, aby wybrać swój kolor:", view=view)
+        elif "własna ranga" in prize.lower():
+            claimed_drop_msg_ids.add(found_msg_id)
+            view = discord.ui.View(timeout=None)
+            btn = discord.ui.Button(label="🏷️ Stwórz swoją własną rangę", style=discord.ButtonStyle.success)
+            btn.callback = lambda inter: inter.response.send_modal(ClaimCustomRoleModal())
+            view.add_item(btn)
+            await message.channel.send(f"✅ Screen i kanał `/drop` zweryfikowane (**{prize}**)! Kliknij przycisk poniżej i wpisz nazwę oraz kolor swojej wymarzonej rangi:", view=view)
+        else:
+            await message.channel.send(
+                f"❌ **Coś jest nie tak!** Twoja ostatnia wygrana na <#{DROP_CHANNEL_ID}> to **{prize}** (a nie unikalna ranga, własna rola ani kolor nicku). Jeśli chcesz odebrać kasę LF lub rabat, poczekaj na sprzedawcę **ObsShop**!"
+            )
+
     await bot.process_commands(message)
 
 @bot.event
