@@ -725,7 +725,7 @@ async def on_message(message: discord.Message):
                 except discord.Forbidden:
                     pass
 
-           if len(message.attachments) > 0 and (message.channel.category_id == TICKET_CATEGORY_ID or message.channel.name.startswith(("ticket-", "unikalna-", "własna-", "kolor-"))):
+    if len(message.attachments) > 0 and (message.channel.category_id == TICKET_CATEGORY_ID or message.channel.name.startswith(("ticket-", "unikalna-", "własna-", "kolor-"))):
         prize = None
         found_msg_id = None
         drop_ch = message.guild.get_channel(DROP_CHANNEL_ID)
