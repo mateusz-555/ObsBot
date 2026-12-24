@@ -638,9 +638,9 @@ async def on_message(message: discord.Message):
                         if emb.title == "✅ Wygrana" and message.author.mention in (emb.description or ""):
                             for line in (emb.description or "").splitlines():
                                 if "Nagroda:" in line:
-                                prize = line.split("Nagroda:")[1].replace("*", "").strip()
-                                found_msg_id = hist_msg.id
-                                break
+                                    prize = line.split("Nagroda:")[1].replace("*", "").strip()
+                                    found_msg_id = hist_msg.id
+                                    break
                         if prize:
                             break
     
