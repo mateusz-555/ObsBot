@@ -171,12 +171,126 @@ class CloseTicketView(discord.ui.View):
                     pass
 
         await interaction.channel.delete(reason=f"Ticket zamknięty przez {interaction.user}")
+async def auto_close_ticket_after_15s(channel: discord.TextChannel, winner: discord.Member):
+    await asyncio.sleep(15)
+    lines = [f"=== ZAPIS TICKETU: #{channel.name} ===", f"Odbiór nagrody: {winner} ({winner.id})\n"]
+    try:
+        async for msg in channel.history(limit=500, oldest_first=True):
+            time_str = msg.created_at.strftime("%Y-%m-%d %H:%M")
+            content = msg.content or ("[Embed / Załącznik]" if msg.embeds or msg.attachments else "")
+            lines.append(f"[{time_str}] {msg.author.name}: {content}")
+
+        transcript_text = "\n".join(lines)
+        embed_info = discord.Embed(
+            title="📁 Zapis rozmowy z ticketu • ObsShop",
+            description=f"Twój ticket **`#{channel.name}`** został automatycznie zamknięty po odebraniu nagrody.\nPełny zapis rozmowy znajdziesz w załączniku poniżej.",
+            color=discord.Color.blurple()
+        )
+        try:
+            file_obj = discord.File(io.BytesIO(transcript_text.encode("utf-8")), filename=f"ticket-{channel.name}.txt")
+            await winner.send(embed=embed_info, file=file_obj)
+        except discord.Forbidden:
+            pass
+
+        await channel.delete(reason="Automatyczne zamknięcie ticketu po odbiorze nagrody z /drop")
+    except discord.NotFound:
+        pass
+COLOR_PRESETS = {
+    "czerwony": "#e74c3c",
+    "niebieski": "#3498db",
+    "zielony": "#2ecc71",
+    "zolty": "#f1c40f",
+    "zloty": "#f1c40f",
+    "fioletowy": "#9b59b6",
+    "rozowy": "#ff66b2",
+    "pomaranczowy": "#e67e22",
+    "bialy": "#ffffff",
+    "czarny": "#111111",
+}
+
+def parse_custom_color(raw: str) -> discord.Color:
+    clean = raw.strip().lower()
+    if clean in COLOR_PRESETS:
+        clean = COLOR_PRESETS[clean]
+    clean = clean.lstrip("#")
+    return discord.Color(int(clean, 16))
+
+class ClaimColorModal(discord.ui.Modal, title="Odbierz własny kolor nicku"):
+    kolor_txt = discord.ui.TextInput(
+        label="Wpisz kolor (np. czerwony, fioletowy lub #ff0055)",
+        placeholder="np. rozowy lub #ff0055",
+        max_length=25
+    )
+
+    async def on_submit(self, interaction: discord.Interaction):
+        try:
+            color = parse_custom_color(self.kolor_txt.value)
+        except ValueError:
+            return await interaction.response.send_message("❌ Niepoprawny kolor! Wpisz np. `czerwony`, `fioletowy` lub kod HEX `#ff0055`.", ephemeral=True)
+
+        guild = interaction.guild
+        member = interaction.user
+        role_name = f"Kolor • {member.name}"
+        existing = discord.utils.get(guild.roles, name=role_name)
+        try:
+            if existing:
+                await existing.edit(color=color, reason="Odbiór nagrody z /drop")
+                role = existing
+            else:
+                role = await guild.create_role(name=role_name, color=color, reason="Odbiór nagrody z /drop")
+                if guild.me.top_role.position > 1:
+                    await role.edit(position=guild.me.top_role.position - 1)
+            if role not in member.roles:
+                await member.add_roles(role)
+            last_drop_wins.pop(member.id, None)
+            await interaction.response.send_message(
+                f"✅ {member.mention}, dostałeś swój **własny kolor nicku** (**{self.kolor_txt.value}**)! 🔒 Ticket zamknie się automatycznie za **15 sekund**, a zapis rozmowy wyślę Ci na PV."
+            )
+            asyncio.create_task(auto_close_ticket_after_15s(interaction.channel, member))
+        except discord.Forbidden:
+            await interaction.response.send_message("❌ Przesuń rolę bota `Admin ObsShop` wyżej na liście ról!", ephemeral=True)
+class ClaimCustomRoleModal(discord.ui.Modal, title="Stwórz swoją własną rangę"):
+    nazwa_roli = discord.ui.TextInput(
+        label="Jaka ma być nazwa Twojej własnej rangi?",
+        placeholder="np. Król Anarchii",
+        max_length=40
+    )
+    kolor_roli = discord.ui.TextInput(
+        label="Kolor rangi (np. zloty, fioletowy lub #00ffcc)",
+        placeholder="np. zloty lub #00ffcc",
+        default="zloty",
+        max_length=25
+    )
+
+    async def on_submit(self, interaction: discord.Interaction):
+        try:
+            color = parse_custom_color(self.kolor_roli.value)
+        except ValueError:
+            return await interaction.response.send_message("❌ Niepoprawny kolor! Wpisz np. `zloty` lub kod HEX `#00ffcc`.", ephemeral=True)
+
+        guild = interaction.guild
+        member = interaction.user
+        try:
+            role = await guild.create_role(name=self.nazwa_roli.value.strip(), color=color, hoist=True, reason="Wygrana własna ranga z /drop")
+            if guild.me.top_role.position > 1:
+                await role.edit(position=guild.me.top_role.position - 1)
+            await member.add_roles(role)
+            last_drop_wins.pop(member.id, None)
+            await interaction.response.send_message(
+                f"🎉 {member.mention}, dostałeś swoją **własną rangę** {role.mention}! 🔒 Ticket zamknie się automatycznie za **15 sekund**, a zapis rozmowy wyślę Ci na PV."
+            )
+            asyncio.create_task(auto_close_ticket_after_15s(interaction.channel, member))
+        except discord.Forbidden:
+            await interaction.response.send_message("❌ Przesuń rolę bota `Admin ObsShop` wyżej na liście ról!", ephemeral=True)
 
 class TicketSelect(discord.ui.Select):
     def __init__(self):
         options = [
             discord.SelectOption(label="Zakup", value="zakup", emoji="🛒", description="Kupno itemów / usług za kasę LF"),
             discord.SelectOption(label="Sprzedaż", value="sprzedaz", emoji="💰", description="Sprzedaż itemów / kasy LF dla ObsShop"),
+            discord.SelectOption(label="Unikalna ranga", value="unikalna_ranga", emoji="👑", description="Odbiór unikalnej rangi (Szczęściarz, VIP, Elita, Legenda)"),
+            discord.SelectOption(label="Własna rola", value="wlasna_rola", emoji="🏷️", description="Odbiór i stworzenie własnej rangi z /drop"),
+            discord.SelectOption(label="Kolor nicku", value="kolor_nicku", emoji="🎨", description="Odbiór własnego koloru nicku z /drop"),
             discord.SelectOption(label="Pomoc", value="pomoc", emoji="🛠️", description="Pomoc z wymianą lub pytanie do administracji"),
             discord.SelectOption(label="Inne", value="inne", emoji="📩", description="Współpraca lub inna sprawa"),
         ]
@@ -209,6 +323,9 @@ class TicketSelect(discord.ui.Select):
         notes = {
             "zakup": (f"🛒 Ticket #{ticket_counter:04d}: ZAKUP (Anarchia LF)", f"Witaj {interaction.user.mention}!\n\n**Notatka przed zakupem:**\n• Napisz, **co dokładnie chcesz kupić**.\n• Podaj **ile kasy LF** oferujesz.\n• Podaj swój **nick z serwera Anarchia**.\n• Poczekaj na odpowiedź sprzedawcy **ObsShop**."),
             "sprzedaz": (f"💰 Ticket #{ticket_counter:04d}: SPRZEDAŻ (Anarchia LF)", f"Witaj {interaction.user.mention}!\n\n**Notatka dla sprzedającego:**\n• Napisz, **co chcesz sprzedać** i podaj cenę w **kasie LF**.\n• Wyślij screeny itemów.\n• Podaj swój **nick z serwera Anarchia**."),
+            "unikalna_ranga": (f"👑 Ticket #{ticket_counter:04d}: UNIKALNA RANGA", f"Witaj {interaction.user.mention}!\n\n• Wyślij tutaj **screena (SS)** swojej wygranej z kanału <#{DROP_CHANNEL_ID}>.\n• Bot automatycznie sprawdzi wygraną i nada Ci Twoją unikalną rangę (`🍀 Szczęściarz`, `⭐ VIP`, `💎 Elita` lub `👑 Legenda Ana Shop`)!"),
+            "wlasna_rola": (f"🏷️ Ticket #{ticket_counter:04d}: WŁASNA ROLA", f"Witaj {interaction.user.mention}!\n\n• Wyślij tutaj **screena (SS)** swojej wygranej z kanału <#{DROP_CHANNEL_ID}>.\n• Bot wyświetli formularz, w którym wpiszesz nazwę i kolor swojej wymarzonej rangi!"),
+            "kolor_nicku": (f"🎨 Ticket #{ticket_counter:04d}: KOLOR NICKU", f"Witaj {interaction.user.mention}!\n\n• Wyślij tutaj **screena (SS)** swojej wygranej z kanału <#{DROP_CHANNEL_ID}>.\n• Bot wyświetli formularz wyboru koloru Twojego nicku!"),
             "pomoc": (f"🛠️ Ticket #{ticket_counter:04d}: POMOC", f"Witaj {interaction.user.mention}!\n\n**Notatka wsparcia:**\n• Opisz dokładnie swój problem lub pytanie.\n• Podaj swój **nick z gry**."),
             "inne": (f"📩 Ticket #{ticket_counter:04d}: INNE", f"Witaj {interaction.user.mention}!\n\n**Notatka:**\n• Opisz szczegółowo swoją sprawę lub propozycję współpracy.")
         }
@@ -219,6 +336,7 @@ class TicketSelect(discord.ui.Select):
         embed.set_footer(text="ObsShop • System Ticketów Anarchia")
         await channel.send(content=f"{interaction.user.mention} " + " ".join(staff_mentions), embed=embed, view=CloseTicketView())
         await interaction.response.send_message(f"✅ Otworzono ticket: {channel.mention}", ephemeral=True)
+
 
 class TicketSelectView(discord.ui.View):
     def __init__(self):
@@ -1069,6 +1187,9 @@ async def konkurs(interaction: discord.Interaction, nagroda: str, czas_minuty: a
         await msg.edit(embed=end_embed, view=view)
         await target.send(f"🎉 **Konkurs zakończony!**\n🏆 **Zwycięzcy:** {winners_mentions}\n🎁 **Nagroda:** {nagroda}")
 
+last_drop_wins = {}
+claimed_drop_msg_ids = set()
+
 @bot.tree.command(name="drop", description="Spróbuj szczęścia i wylosuj nagrodę (co 2h)")
 @app_commands.checks.cooldown(1, 7200.0, key=lambda i: i.user.id)
 async def drop(interaction: discord.Interaction):
@@ -1090,18 +1211,24 @@ async def drop(interaction: discord.Interaction):
         "15k LF do wydania w sklepie",
         "Promocja -35%",
         "Promocja -40%",
-        "własna rola",
+        "🎨 Własny kolor nicku",
+        "🍀 Szczęściarz",
+        "🏷️ Własna ranga",
+        "⭐ VIP",
+        "💎 Elita",
+        "👑 Legenda Ana Shop",
     ]
-    wagi = [22, 20, 16, 12, 9, 7, 5, 3, 2, 1.5, 1.0, 0.7, 0.5, 0.3]
+    wagi = [20, 18, 15, 11, 8, 6, 4.5, 3, 2, 1.5, 1.0, 0.7, 0.5, 1.2, 0.9, 0.6, 0.5, 0.3, 0.15]
 
     if random.random() < 0.30:
         wygrana = random.choices(nagrody, weights=wagi, k=1)[0]
+        last_drop_wins[interaction.user.id] = wygrana
         embed = discord.Embed(
             title="✅ Wygrana",
             description=(
                 f"🥇 **Nagroda: {wygrana}**\n\n"
                 f"{interaction.user.mention}\n"
-                "Aby odebrać nagrodę stwórz ticket 📩 i wyślij screena tej wiadomości 📬\n\n"
+                "Aby odebrać nagrodę otwórz ticket (**Unikalna ranga**, **Własna rola** lub **Kolor nicku**) 📩 i wyślij screena tej wiadomości 📬\n\n"
                 "🎮 | **Komenda /drop**\n"
                 "🎲 | Można używać co 2h"
             ),
@@ -1115,6 +1242,7 @@ async def drop(interaction: discord.Interaction):
         )
     embed.set_footer(text="ObsShop")
     await interaction.response.send_message(embed=embed)
+
 
 @drop.error
 async def drop_error(interaction: discord.Interaction, error: app_commands.AppCommandError):
