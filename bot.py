@@ -634,8 +634,8 @@ async def on_message(message: discord.Message):
             if drop_ch:
                 async for hist_msg in drop_ch.history(limit=80):
                     if hist_msg.author.id == bot.user.id and hist_msg.embeds and hist_msg.id not in claimed_drop_msg_ids:
-                    emb = hist_msg.embeds[0]
-                    if emb.title == "✅ Wygrana" and message.author.mention in (emb.description or ""):
+                        emb = hist_msg.embeds[0]
+                        if emb.title == "✅ Wygrana" and message.author.mention in (emb.description or ""):
                         for line in (emb.description or "").splitlines():
                             if "Nagroda:" in line:
                                 prize = line.split("Nagroda:")[1].replace("*", "").strip()
@@ -643,6 +643,7 @@ async def on_message(message: discord.Message):
                                 break
                         if prize:
                             break
+    
 
         if not prize:
             return await message.channel.send(
