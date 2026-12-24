@@ -282,6 +282,41 @@ class ClaimCustomRoleModal(discord.ui.Modal, title="Stwórz swoją własną rang
             asyncio.create_task(auto_close_ticket_after_15s(interaction.channel, member))
         except discord.Forbidden:
             await interaction.response.send_message("❌ Przesuń rolę bota `Admin ObsShop` wyżej na liście ról!", ephemeral=True)
+class TicketCustomRoleStartView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(label="Wpisz swoją rangę, którą chcesz", style=discord.ButtonStyle.success, emoji="🏷️", custom_id="ticket_start_custom_role_btn")
+    async def open_role_form(self, interaction: discord.Interaction, button: discord.ui.Button):
+        has_ss = False
+        async for msg in interaction.channel.history(limit=30):
+            if msg.author.id == interaction.user.id and len(msg.attachments) > 0:
+                has_ss = True
+                break
+        if not has_ss:
+            return await interaction.response.send_message(
+                f"❌ **Najpierw wyślij na tym czacie screena (SS)** swojej wygranej z kanału <#{DROP_CHANNEL_ID}>!",
+                ephemeral=True
+            )
+        await interaction.response.send_modal(ClaimCustomRoleModal())
+
+class TicketColorStartView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(label="Wpisz kolor, który chcesz", style=discord.ButtonStyle.primary, emoji="🎨", custom_id="ticket_start_color_btn")
+    async def open_color_form(self, interaction: discord.Interaction, button: discord.ui.Button):
+        has_ss = False
+        async for msg in interaction.channel.history(limit=30):
+            if msg.author.id == interaction.user.id and len(msg.attachments) > 0:
+                has_ss = True
+                break
+        if not has_ss:
+            return await interaction.response.send_message(
+                f"❌ **Najpierw wyślij na tym czacie screena (SS)** swojej wygranej z kanału <#{DROP_CHANNEL_ID}>!",
+                ephemeral=True
+            )
+        await interaction.response.send_modal(ClaimColorModal())
 
 class TicketSelect(discord.ui.Select):
     def __init__(self):
@@ -334,9 +369,19 @@ class TicketSelect(discord.ui.Select):
         channel = await guild.create_text_channel(name=channel_name, category=ticket_category, overwrites=overwrites)
         embed = discord.Embed(title=title, description=desc, color=discord.Color.green())
         embed.set_footer(text="ObsShop • System Ticketów Anarchia")
-        await channel.send(content=f"{interaction.user.mention} " + " ".join(staff_mentions), embed=embed, view=CloseTicketView())
-        await interaction.response.send_message(f"✅ Otworzono ticket: {channel.mention}", ephemeral=True)
+        if choice == "wlasna_rola":
+            ticket_view = TicketCustomRoleStartView()
+            for item in CloseTicketView().children:
+                ticket_view.add_item(item)
+        elif choice == "kolor_nicku":
+            ticket_view = TicketColorStartView()
+            for item in CloseTicketView().children:
+                ticket_view.add_item(item)
+        else:
+            ticket_view = CloseTicketView()
 
+        await channel.send(content=f"{interaction.user.mention} " + " ".join(staff_mentions), embed=embed, view=ticket_view)
+        await interaction.response.send_message(f"✅ Otworzono ticket: {channel.mention}", ephemeral=True)                
 
 class TicketSelectView(discord.ui.View):
     def __init__(self):
@@ -557,6 +602,8 @@ class ObsShopBot(commands.Bot):
     async def setup_hook(self):
         self.add_view(TicketSelectView())
         self.add_view(CloseTicketView())
+        self.add_view(TicketCustomRoleStartView())
+        self.add_view(TicketColorStartView())
         self.add_view(CreateOfferPanelView())
         self.add_view(FilterOffersView())
         self.add_view(ProposalButtonView())
