@@ -725,28 +725,29 @@ async def on_message(message: discord.Message):
                 except discord.Forbidden:
                     pass
 
-        if len(message.attachments) > 0 and (message.channel.category_id == TICKET_CATEGORY_ID or message.channel.name.startswith(("ticket-", "unikalna-", "własna-", "kolor-"))):
-                    prize = None
-                    found_msg_id = None
-                    drop_ch = message.guild.get_channel(DROP_CHANNEL_ID)
-                    if drop_ch:
-              async for hist_msg in drop_ch.history(limit=80):
-                    if hist_msg.author.id == bot.user.id and hist_msg.embeds and hist_msg.id not in claimed_drop_msg_ids:
-                        emb = hist_msg.embeds[0]
-                        if emb.title == "✅ Wygrana" and message.author.mention in (emb.description or ""):
-                            for line in (emb.description or "").splitlines():
-                                if "Nagroda:" in line:
-                                    prize = line.split("Nagroda:")[1].replace("*", "").strip()
-                                    found_msg_id = hist_msg.id
-                                    break
-                        if prize:
+           if len(message.attachments) > 0 and (message.channel.category_id == TICKET_CATEGORY_ID or message.channel.name.startswith(("ticket-", "unikalna-", "własna-", "kolor-"))):
+        prize = None
+        found_msg_id = None
+        drop_ch = message.guild.get_channel(DROP_CHANNEL_ID)
+        if drop_ch:
+            async for hist_msg in drop_ch.history(limit=80):
+                if hist_msg.author.id != bot.user.id or not hist_msg.embeds or hist_msg.id in claimed_drop_msg_ids:
+                    continue
+                emb = hist_msg.embeds[0]
+                if emb.title == "✅ Wygrana" and message.author.mention in (emb.description or ""):
+                    for line in (emb.description or "").splitlines():
+                        if "Nagroda:" in line:
+                            prize = line.split("Nagroda:")[1].replace("*", "").strip()
+                            found_msg_id = hist_msg.id
                             break
-    
+                if prize:
+                    break
 
         if not prize:
             return await message.channel.send(
                 f"❌ **Coś jest nie tak!** {message.author.mention}, nie znalazłem żadnej nowej wygranej przypisanej do Twojego konta na kanale <#{DROP_CHANNEL_ID}> (albo ta nagroda została już odebrana). Upewnij się, że wysyłasz właściwy screen!"
             )
+ 
         unique_role_names = ["Szczęściarz", "VIP", "Elita", "Legenda Ana Shop"]
         matched_role_name = next((r_name for r_name in unique_role_names if r_name.lower() in prize.lower()), None)
 
