@@ -636,8 +636,8 @@ async def on_message(message: discord.Message):
                     if hist_msg.author.id == bot.user.id and hist_msg.embeds and hist_msg.id not in claimed_drop_msg_ids:
                         emb = hist_msg.embeds[0]
                         if emb.title == "✅ Wygrana" and message.author.mention in (emb.description or ""):
-                        for line in (emb.description or "").splitlines():
-                            if "Nagroda:" in line:
+                            for line in (emb.description or "").splitlines():
+                                if "Nagroda:" in line:
                                 prize = line.split("Nagroda:")[1].replace("*", "").strip()
                                 found_msg_id = hist_msg.id
                                 break
