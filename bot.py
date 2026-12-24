@@ -298,6 +298,31 @@ class TicketCustomRoleStartView(discord.ui.View):
                 f"❌ **Najpierw wyślij na tym czacie screena (SS)** swojej wygranej z kanału <#{DROP_CHANNEL_ID}>!",
                 ephemeral=True
             )
+
+        prize = None
+        found_msg_id = None
+        drop_ch = interaction.guild.get_channel(DROP_CHANNEL_ID)
+        if drop_ch:
+            async for hist_msg in drop_ch.history(limit=80):
+                if hist_msg.author.id != bot.user.id or not hist_msg.embeds or hist_msg.id in claimed_drop_msg_ids:
+                    continue
+                emb = hist_msg.embeds[0]
+                if emb.title == "✅ Wygrana" and interaction.user.mention in (emb.description or ""):
+                    for line in (emb.description or "").splitlines():
+                        if "Nagroda:" in line:
+                            prize = line.split("Nagroda:")[1].replace("*", "").strip()
+                            found_msg_id = hist_msg.id
+                            break
+                if prize:
+                    break
+
+        if not prize or "własna ranga" not in prize.lower():
+            return await interaction.response.send_message(
+                f"❌ **Coś jest nie tak!** Nie masz nieodebranej wygranej **🏷️ Własna ranga** na kanale <#{DROP_CHANNEL_ID}>!",
+                ephemeral=True
+            )
+
+        claimed_drop_msg_ids.add(found_msg_id)
         await interaction.response.send_modal(ClaimCustomRoleModal())
 
 class TicketColorStartView(discord.ui.View):
@@ -316,7 +341,33 @@ class TicketColorStartView(discord.ui.View):
                 f"❌ **Najpierw wyślij na tym czacie screena (SS)** swojej wygranej z kanału <#{DROP_CHANNEL_ID}>!",
                 ephemeral=True
             )
+
+        prize = None
+        found_msg_id = None
+        drop_ch = interaction.guild.get_channel(DROP_CHANNEL_ID)
+        if drop_ch:
+            async for hist_msg in drop_ch.history(limit=80):
+                if hist_msg.author.id != bot.user.id or not hist_msg.embeds or hist_msg.id in claimed_drop_msg_ids:
+                    continue
+                emb = hist_msg.embeds[0]
+                if emb.title == "✅ Wygrana" and interaction.user.mention in (emb.description or ""):
+                    for line in (emb.description or "").splitlines():
+                        if "Nagroda:" in line:
+                            prize = line.split("Nagroda:")[1].replace("*", "").strip()
+                            found_msg_id = hist_msg.id
+                            break
+                if prize:
+                    break
+
+        if not prize or "kolor nicku" not in prize.lower():
+            return await interaction.response.send_message(
+                f"❌ **Coś jest nie tak!** Nie masz nieodebranej wygranej **🎨 Własny kolor nicku** na kanale <#{DROP_CHANNEL_ID}>!",
+                ephemeral=True
+            )
+
+        claimed_drop_msg_ids.add(found_msg_id)
         await interaction.response.send_modal(ClaimColorModal())
+
 
 class TicketSelect(discord.ui.Select):
     def __init__(self):
