@@ -730,7 +730,7 @@ async def on_message(message: discord.Message):
                     found_msg_id = None
                     drop_ch = message.guild.get_channel(DROP_CHANNEL_ID)
                     if drop_ch:
-             async for hist_msg in drop_ch.history(limit=80):
+              async for hist_msg in drop_ch.history(limit=80):
                     if hist_msg.author.id == bot.user.id and hist_msg.embeds and hist_msg.id not in claimed_drop_msg_ids:
                         emb = hist_msg.embeds[0]
                         if emb.title == "✅ Wygrana" and message.author.mention in (emb.description or ""):
