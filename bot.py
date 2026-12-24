@@ -1218,9 +1218,9 @@ async def drop(interaction: discord.Interaction):
         "💎 Elita",
         "👑 Legenda Ana Shop",
     ]
-    wagi = [20, 18, 15, 11, 8, 6, 4.5, 3, 2, 1.5, 1.0, 0.7, 0.5, 1.2, 0.9, 0.6, 0.5, 0.3, 0.15]
-
-    if random.random() < 0.30:
+    wagi = [30, 26, 20, 12, 8, 6, 4, 2.5, 1.5, 1.0, 0.5, 0.3, 0.2, 0.8, 0.6, 0.3, 0.25, 0.15, 0.05]
+    
+    if random.random() < 0.10:
         wygrana = random.choices(nagrody, weights=wagi, k=1)[0]
         last_drop_wins[interaction.user.id] = wygrana
         embed = discord.Embed(
