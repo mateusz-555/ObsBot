@@ -222,30 +222,6 @@ class OpiniaPVView(discord.ui.View):
         modal = OpiniaModal(sprzedawca_name=self.sprzedawca_name)
         modal.sprzedawca.default = self.sprzedawca_name
         await interaction.response.send_modal(modal)
-
-@bot.tree.command(name="popros_o_opinie", description="Wyślij klientowi wiadomość na PV z prośbą o wystawienie opinii")
-@app_commands.describe(klient="Klient, który dokonał zakupu")
-async def popros_o_opinie_cmd(interaction: discord.Interaction, klient: discord.Member):
-    user_role_ids = [r.id for r in interaction.user.roles]
-    if not any(r_id in user_role_ids for r_id in STAFF_ROLE_IDS) and not interaction.user.guild_permissions.administrator:
-        return await interaction.response.send_message("❌ Ta komenda jest tylko dla ekipy **ObsShop**!", ephemeral=True)
-
-    embed = discord.Embed(
-        title="⭐ Dziękujemy za zakupy w ObsShop!",
-        description=(
-            f"Cześć {klient.mention}!\n\n"
-            f"Twoje zamówienie zostało zrealizowane przez **{interaction.user.display_name}**.\n"
-            f"Będziemy mega wdzięczni, jeśli klikniesz przycisk poniżej i zostawisz krótką opinię — od razu pojawi się ona na kanale <#{OPINIE_CHANNEL_ID}>!"
-        ),
-        color=discord.Color.gold()
-    )
-    embed.set_footer(text="ObsShop • Twoja opinia pomaga nam się rozwijać")
-
-    try:
-        await klient.send(embed=embed, view=OpiniaPVView(sprzedawca_name=interaction.user.display_name))
-        await interaction.response.send_message(f"✅ Wysłano prośbę o opinię na PV do {klient.mention}!", ephemeral=True)
-    except discord.Forbidden:
-        await interaction.response.send_message(f"⚠️ Nie mogłem wysłać PV do {klient.mention} (ma zablokowane wiadomości prywatne)!", ephemeral=True)
         
 class CloseTicketView(discord.ui.View):
     def __init__(self):
