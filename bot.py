@@ -1163,7 +1163,7 @@ async def metody_platnosci(interaction: discord.Interaction):
         description=(
             "Poniżej znajdziesz wszystkie akceptowane formy płatności w naszym sklepie:\n\n"
             "💰 **Kasa w grze (Anarchia LF)**\n"
-            "• Przelew na serwerze (`/pay <nick> <kwota>`) lub bezpośrednia wymiana na spawnie.\n\n"
+            "• Przelew na serwerze (`przez /gift`) lub bezpośrednia wymiana na spawnie.\n\n"
             "🎁 **Itemy / Klucze / Vouchery (Wymiana)**\n"
             "• Możliwość wymiany item za item lub dopłaty w wartościowych przedmiotach (po wycenie w tickecie).\n\n"
             "🤝 **Bezpieczne przekazanie**\n"
