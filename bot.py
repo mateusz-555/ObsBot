@@ -208,7 +208,7 @@ async def auto_close_ticket_after_15s(channel: discord.TextChannel, winner: disc
             await winner.send(embed=embed_info, file=file_obj)
         except discord.Forbidden:
             pass
-    opinia_emb = discord.Embed(
+        opinia_emb = discord.Embed(
         title="⭐ Dziękujemy za odebranie nagrody w ObsShop!",
         description=(
             f"Cześć {winner.mention}!\n\n"
@@ -223,7 +223,9 @@ async def auto_close_ticket_after_15s(channel: discord.TextChannel, winner: disc
     except discord.Forbidden:
         pass
 
-
+    except Exception:
+        pass
+    try:
         await channel.delete(reason="Automatyczne zamknięcie ticketu po odbiorze nagrody z /drop")
     except discord.NotFound:
         pass
