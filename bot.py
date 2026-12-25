@@ -1729,6 +1729,73 @@ class UnbanModal(discord.ui.Modal, title="Odbanuj użytkownika (Unban)"):
 @is_admin_staff()
 async def unban(interaction: discord.Interaction):
     await interaction.response.send_modal(UnbanModal())
+    
+@bot.tree.command(name="urlop", description="Zgłoś swój urlop jako Sprzedawca / członek ekipy ObsShop")
+@app_commands.describe(od_kiedy="Data rozpoczęcia (np. 26.12)", do_kiedy="Data powrotu (np. 30.12)", powod="Powód nieobecności")
+async def urlop_cmd(interaction: discord.Interaction, od_kiedy: str, do_kiedy: str, powod: str):
+    user_role_ids = [r.id for r in interaction.user.roles]
+    if not any(r_id in user_role_ids for r_id in STAFF_ROLE_IDS) and not interaction.user.guild_permissions.administrator:
+        return await interaction.response.send_message("❌ Komenda `/urlop` jest dostępna tylko dla **Sprzedawców i Administracji ObsShop**!", ephemeral=True)
+
+    target_ch = interaction.guild.get_channel(URLOPY_CHANNEL_ID) or interaction.channel
+    embed = discord.Embed(
+        title="🏖️ Zgłoszenie Urlopu • ObsShop",
+        color=discord.Color.gold()
+    )
+    embed.add_field(name="👤 Członek ekipy", value=interaction.user.mention, inline=False)
+    embed.add_field(name="📅 Od kiedy", value=od_kiedy, inline=True)
+    embed.add_field(name="📅 Do kiedy", value=do_kiedy, inline=True)
+    embed.add_field(name="📝 Powód", value=powod, inline=False)
+    embed.set_footer(text="ObsShop • Urlopy")
+
+    await target_ch.send(embed=embed)
+    await interaction.response.send_message(f"✅ Twój urlop został zapisany na kanale {target_ch.mention}!", ephemeral=True)
+
+@bot.tree.command(name="awans", description="Nadaj awans członkowi ekipy i ogłoś to na kanale")
+@app_commands.describe(uzytkownik="Osoba otrzymująca awans", nowa_ranga="Nowa rola dla użytkownika", powod="Powód awansu")
+@is_owner_or_deputy()
+async def awans_cmd(interaction: discord.Interaction, uzytkownik: discord.Member, nowa_ranga: discord.Role, powod: str):
+    try:
+        await uzytkownik.add_roles(nowa_ranga, reason=f"Awans nadany przez {interaction.user}")
+    except discord.Forbidden:
+        return await interaction.response.send_message("❌ Przesuń rolę bota `Admin ObsShop` wyżej niż nadawaną rangę!", ephemeral=True)
+
+    target_ch = interaction.guild.get_channel(AWANSE_CHANNEL_ID) or interaction.channel
+    embed = discord.Embed(
+        title="📈 AWANS W EKIPIE • ObsShop",
+        description=f"Gratulacje dla {uzytkownik.mention}!",
+        color=discord.Color.green()
+    )
+    embed.add_field(name="🏅 Nowa ranga", value=nowa_ranga.mention, inline=True)
+    embed.add_field(name="👮 Nadany przez", value=interaction.user.mention, inline=True)
+    embed.add_field(name="📝 Powód", value=powod, inline=False)
+    embed.set_footer(text="ObsShop • Awanse i Degrady")
+
+    await target_ch.send(content=uzytkownik.mention, embed=embed)
+    await interaction.response.send_message(f"✅ Pomyślnie awansowano {uzytkownik.mention} na {nowa_ranga.mention}!", ephemeral=True)
+
+@bot.tree.command(name="degrad", description="Zdegraduj członka ekipy (odbierz rangę i ogłoś na kanale)")
+@app_commands.describe(uzytkownik="Osoba do degradacji", odbierana_ranga="Ranga do zabrania", powod="Powód degradacji")
+@is_owner_or_deputy()
+async def degrad_cmd(interaction: discord.Interaction, uzytkownik: discord.Member, odbierana_ranga: discord.Role, powod: str):
+    try:
+        await uzytkownik.remove_roles(odbierana_ranga, reason=f"Degrad nadany przez {interaction.user}")
+    except discord.Forbidden:
+        return await interaction.response.send_message("❌ Przesuń rolę bota `Admin ObsShop` wyżej niż odbieraną rangę!", ephemeral=True)
+
+    target_ch = interaction.guild.get_channel(AWANSE_CHANNEL_ID) or interaction.channel
+    embed = discord.Embed(
+        title="📉 DEGRADACJA W EKIPIE • ObsShop",
+        description=f"Użytkownik {uzytkownik.mention} został zdegradowany.",
+        color=discord.Color.red()
+    )
+    embed.add_field(name="🔻 Odebrana ranga", value=odbierana_ranga.mention, inline=True)
+    embed.add_field(name="👮 Nadany przez", value=interaction.user.mention, inline=True)
+    embed.add_field(name="📝 Powód", value=powod, inline=False)
+    embed.set_footer(text="ObsShop • Awanse i Degrady")
+
+    await target_ch.send(content=uzytkownik.mention, embed=embed)
+    await interaction.response.send_message(f"✅ Zdegradowano {uzytkownik.mention} (odebrano {odbierana_ranga.mention}).", ephemeral=True)
 
 app = Flask("")
 
