@@ -1796,6 +1796,91 @@ async def degrad_cmd(interaction: discord.Interaction, uzytkownik: discord.Membe
 
     await target_ch.send(content=uzytkownik.mention, embed=embed)
     await interaction.response.send_message(f"✅ Zdegradowano {uzytkownik.mention} (odebrano {odbierana_ranga.mention}).", ephemeral=True)
+    
+REGULAMIN_CHANNEL_ID = 1579578986957381844
+WERYFIKACJA_CHANNEL_ID = 1579515820957106189
+CENNIK_CHANNEL_ID = 1579615781212389396
+
+from io import BytesIO
+from PIL import Image, ImageDraw, ImageFont
+
+def create_welcome_card(avatar_bytes: bytes, username: str, member_count: int) -> BytesIO:
+    width, height = 820, 260
+    bg = Image.new("RGBA", (width, height), (14, 15, 24, 255))
+    draw = ImageDraw.Draw(bg)
+
+    for x in range(width):
+        r = int(16 + (x / width) * 28)
+        g = int(17 + (x / width) * 14)
+        b = int(32 + (x / width) * 46)
+        draw.line([(x, 0), (x, height)], fill=(r, g, b, 255))
+
+    draw.rectangle([0, 0, 8, height], fill=(241, 196, 15, 255))
+    draw.rectangle([0, 0, width - 1, height - 1], outline=(138, 92, 246, 180), width=3)
+
+    avatar_size = 154
+    avatar = Image.open(BytesIO(avatar_bytes)).convert("RGBA").resize((avatar_size, avatar_size))
+    mask = Image.new("L", (avatar_size, avatar_size), 0)
+    ImageDraw.Draw(mask).ellipse((0, 0, avatar_size, avatar_size), fill=255)
+
+    draw.ellipse([43, 47, 43 + avatar_size + 12, 47 + avatar_size + 12], fill=(241, 196, 15, 255))
+    bg.paste(avatar, (49, 53), mask)
+
+    try:
+        font_badge = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 18)
+        font_small = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 22)
+        font_big = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 42)
+        font_sub = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 23)
+    except Exception:
+        font_badge = ImageFont.load_default()
+        font_small = ImageFont.load_default()
+        font_big = ImageFont.load_default()
+        font_sub = ImageFont.load_default()
+
+    draw.rounded_rectangle([620, 22, 790, 56], radius=10, fill=(241, 196, 15, 255))
+    draw.text((648, 29), "OBSSHOP", fill=(18, 18, 24, 255), font=font_badge)
+
+    draw.text((238, 60), "Dołączyłeś do oficjalnego sklepu!", fill=(185, 190, 215, 255), font=font_small)
+    draw.text((238, 95), username[:18], fill=(255, 255, 255, 255), font=font_big)
+    draw.text((238, 158), f"Klient nr #{member_count} na serwerze", fill=(241, 196, 15, 255), font=font_sub)
+
+    out = BytesIO()
+    bg.save(out, format="PNG")
+    out.seek(0)
+    return out
+
+@bot.event
+async def on_member_join(member: discord.Member):
+    if member.bot:
+        return
+
+    avatar_bytes = await member.display_avatar.read()
+    card_file = await asyncio.to_thread(
+        create_welcome_card,
+        avatar_bytes,
+        member.display_name,
+        member.guild.member_count
+    )
+    discord_file = discord.File(fp=card_file, filename="welcome.png")
+
+    embed = discord.Embed(
+        title="🛒 Witamy w ObsShop!",
+        description=(
+            f"Siema {member.mention}! Cieszymy się, że wpadłeś na nasz serwer.\n\n"
+            f"📌 **Jak zacząć krok po kroku?**\n"
+            f"• Przeczytaj zasady panujące w sklepie na kanale <#{REGULAMIN_CHANNEL_ID}>\n"
+            f"• Odblokuj pełny dostęp do kanałów klikając na <#{WERYFIKACJA_CHANNEL_ID}>\n"
+            f"• Sprawdź naszą aktualną ofertę na <#{CENNIK_CHANNEL_ID}>"
+        ),
+        color=discord.Color.purple()
+    )
+    embed.set_image(url="attachment://welcome.png")
+    embed.set_footer(text="ObsShop • Bezpieczne i szybkie zakupy")
+
+    try:
+        await member.send(embed=embed, file=discord_file)
+    except discord.Forbidden:
+        pass
 
 app = Flask("")
 
