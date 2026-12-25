@@ -171,6 +171,21 @@ class CloseTicketView(discord.ui.View):
                     await target.send(embed=embed_info, file=file_obj)
                 except discord.Forbidden:
                     pass
+        opinia_emb = discord.Embed(
+            title="⭐ Dziękujemy za skorzystanie z ObsShop!",
+            description=(
+                f"Cześć {target.mention}!\n\n"
+                f"Twój ticket został właśnie zamknięty przez **{interaction.user.display_name}**.\n"
+                f"Kliknij przycisk poniżej i zostaw swoją opinię — od razu pojawi się na kanale <#{OPINIE_CHANNEL_ID}>!"
+            ),
+            color=discord.Color.gold()
+        )
+        opinia_emb.set_footer(text="ObsShop • Twoja opinia jest dla nas ważna")
+        try:
+            await target.send(embed=opinia_emb, view=OpiniaPVView(sprzedawca_name=interaction.user.display_name))
+        except discord.Forbidden:
+            pass
+
 
         await interaction.channel.delete(reason=f"Ticket zamknięty przez {interaction.user}")
 async def auto_close_ticket_after_15s(channel: discord.TextChannel, winner: discord.Member):
@@ -193,6 +208,21 @@ async def auto_close_ticket_after_15s(channel: discord.TextChannel, winner: disc
             await winner.send(embed=embed_info, file=file_obj)
         except discord.Forbidden:
             pass
+    opinia_emb = discord.Embed(
+        title="⭐ Dziękujemy za odebranie nagrody w ObsShop!",
+        description=(
+            f"Cześć {winner.mention}!\n\n"
+            f"Twoja nagroda została pomyślnie nadana, a ticket zamknięty.\n"
+            f"Będziemy wdzięczni, jeśli klikniesz przycisk poniżej i zostawisz opinię na <#{OPINIE_CHANNEL_ID}>!"
+        ),
+        color=discord.Color.gold()
+    )
+    opinia_emb.set_footer(text="ObsShop • Twoja opinia jest dla nas ważna")
+    try:
+        await winner.send(embed=opinia_emb, view=OpiniaPVView(sprzedawca_name="ObsShop"))
+    except discord.Forbidden:
+        pass
+
 
         await channel.delete(reason="Automatyczne zamknięcie ticketu po odbiorze nagrody z /drop")
     except discord.NotFound:
@@ -660,6 +690,7 @@ class ObsShopBot(commands.Bot):
         self.add_view(CreateOfferPanelView())
         self.add_view(FilterOffersView())
         self.add_view(ProposalButtonView())
+        self.add_view(OpiniaPVView())
         self.daily_promo_check.start()
         await self.tree.sync()
 
@@ -1881,6 +1912,119 @@ async def on_member_join(member: discord.Member):
         await member.send(embed=embed, file=discord_file)
     except discord.Forbidden:
         pass
+        
+OPINIE_CHANNEL_ID = 1586156237555503155
+
+class OpiniaModal(discord.ui.Modal, title="⭐ Wystaw opinię • ObsShop"):
+    def __init__(self, sprzedawca_name: str = "ObsShop"):
+        super().__init__()
+        self.sprzedawca_name = sprzedawca_name
+
+    ocena = discord.ui.TextInput(
+        label="Ocena w skali od 1 do 5",
+        placeholder="Wpisz liczbę: 5",
+        min_length=1,
+        max_length=1,
+        default="5",
+        required=True
+    )
+    sprzedawca = discord.ui.TextInput(
+        label="Kto Cię obsługiwał? (nick sprzedawcy)",
+        placeholder="Np. Mateusz / ObsShop",
+        max_length=50,
+        required=True
+    )
+    tresc = discord.ui.TextInput(
+        label="Twoja opinia o zakupach",
+        style=discord.TextStyle.paragraph,
+        placeholder="Napisz jak przebiegła transakcja, szybkość realizacji itp.",
+        min_length=5,
+        max_length=400,
+        required=True
+    )
+
+    async def on_submit(self, interaction: discord.Interaction):
+        try:
+            stars_num = int(self.ocena.value.strip())
+            if stars_num < 1 or stars_num > 5:
+                raise ValueError
+        except ValueError:
+            return await interaction.response.send_message("❌ Podaj poprawną ocenę od **1** do **5**!", ephemeral=True)
+
+        stars_str = "⭐" * stars_num + "☆" * (5 - stars_num)
+        guild = bot.get_guild(interaction.guild_id) if interaction.guild_id else (bot.guilds[0] if bot.guilds else None)
+        opinie_ch = guild.get_channel(OPINIE_CHANNEL_ID) if guild else None
+
+        if not opinie_ch:
+            return await interaction.response.send_message("❌ Nie skonfigurowano kanału opinii na serwerze.", ephemeral=True)
+
+        embed = discord.Embed(
+            title=f"{stars_str} ({stars_num}/5) • Nowa Opinia!",
+            description=f"> *{self.tresc.value.strip()}*",
+            color=discord.Color.gold()
+        )
+        embed.add_field(name="🛒 Kupujący", value=interaction.user.mention, inline=True)
+        embed.add_field(name="👮 Sprzedawca", value=self.sprzedawca.value.strip(), inline=True)
+        embed.set_thumbnail(url=interaction.user.display_avatar.url)
+        embed.set_footer(text="ObsShop • Zweryfikowana opinia po zakupie")
+
+        await opinie_ch.send(embed=embed)
+        await update_opinie_counter(guild)
+        await interaction.response.send_message(f"✅ Dziękujemy! Twoja opinia została opublikowana na kanale {opinie_ch.mention}!", ephemeral=True)
+
+class OpiniaPVView(discord.ui.View):
+    def __init__(self, sprzedawca_name: str = "ObsShop"):
+        super().__init__(timeout=None)
+        self.sprzedawca_name = sprzedawca_name
+
+    @discord.ui.button(label="Wystaw opinię o sklepie", style=discord.ButtonStyle.success, emoji="⭐", custom_id="open_opinia_modal_btn")
+    async def open_opinia(self, interaction: discord.Interaction, button: discord.ui.Button):
+        modal = OpiniaModal(sprzedawca_name=self.sprzedawca_name)
+        modal.sprzedawca.default = self.sprzedawca_name
+        await interaction.response.send_modal(modal)
+
+@bot.tree.command(name="popros_o_opinie", description="Wyślij klientowi wiadomość na PV z prośbą o wystawienie opinii")
+@app_commands.describe(klient="Klient, który dokonał zakupu")
+async def popros_o_opinie_cmd(interaction: discord.Interaction, klient: discord.Member):
+    user_role_ids = [r.id for r in interaction.user.roles]
+    if not any(r_id in user_role_ids for r_id in STAFF_ROLE_IDS) and not interaction.user.guild_permissions.administrator:
+        return await interaction.response.send_message("❌ Ta komenda jest tylko dla ekipy **ObsShop**!", ephemeral=True)
+
+    embed = discord.Embed(
+        title="⭐ Dziękujemy za zakupy w ObsShop!",
+        description=(
+            f"Cześć {klient.mention}!\n\n"
+            f"Twoje zamówienie zostało zrealizowane przez **{interaction.user.display_name}**.\n"
+            f"Będziemy mega wdzięczni, jeśli klikniesz przycisk poniżej i zostawisz krótką opinię — od razu pojawi się ona na kanale <#{OPINIE_CHANNEL_ID}>!"
+        ),
+        color=discord.Color.gold()
+    )
+    embed.set_footer(text="ObsShop • Twoja opinia pomaga nam się rozwijać")
+
+    try:
+        await klient.send(embed=embed, view=OpiniaPVView(sprzedawca_name=interaction.user.display_name))
+        await interaction.response.send_message(f"✅ Wysłano prośbę o opinię na PV do {klient.mention}!", ephemeral=True)
+    except discord.Forbidden:
+        await interaction.response.send_message(f"⚠️ Nie mogłem wysłać PV do {klient.mention} (ma zablokowane wiadomości prywatne), ale może użyć `/opinia` na serwerze!", ephemeral=True)
+
+OPINIE_COUNTER_CHANNEL_ID = 1586160197213360170
+
+async def update_opinie_counter(guild: discord.Guild):
+    if not guild or not OPINIE_COUNTER_CHANNEL_ID:
+        return
+    counter_ch = guild.get_channel(OPINIE_COUNTER_CHANNEL_ID)
+    opinie_ch = guild.get_channel(OPINIE_CHANNEL_ID)
+    if not counter_ch or not opinie_ch:
+        return
+    count = 0
+    async for msg in opinie_ch.history(limit=500):
+        if msg.author.id == bot.user.id and msg.embeds:
+            count += 1
+    try:
+        await counter_ch.edit(name=f"⭐・Opinie: {count}")
+    except Exception:
+        pass
+
 
 app = Flask("")
 
