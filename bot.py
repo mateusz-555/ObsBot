@@ -190,43 +190,44 @@ class CloseTicketView(discord.ui.View):
         await interaction.channel.delete(reason=f"Ticket zamknięty przez {interaction.user}")
 async def auto_close_ticket_after_15s(channel: discord.TextChannel, winner: discord.Member):
     await asyncio.sleep(15)
-    lines = [f"=== ZAPIS TICKETU: #{channel.name} ===", f"Odbiór nagrody: {winner} ({winner.id})\n"]
+    lines = [f"=== ZAPIS TICKETU: #{channel.name} ==="]
     try:
-        async for msg in channel.history(limit=500, oldest_first=True):
+        async for msg in channel.history(limit=200, oldest_first=True):
             time_str = msg.created_at.strftime("%Y-%m-%d %H:%M")
-            content = msg.content or ("[Embed / Załącznik]" if msg.embeds or msg.attachments else "")
-            lines.append(f"[{time_str}] {msg.author.name}: {content}")
+            content = msg.content or ("[Załącznik / Embed]" if (msg.attachments or msg.embeds) else "")
+            lines.append(f"[{time_str}] {msg.author}: {content}")
 
         transcript_text = "\n".join(lines)
         embed_info = discord.Embed(
             title="📁 Zapis rozmowy z ticketu • ObsShop",
-            description=f"Twój ticket **`#{channel.name}`** został automatycznie zamknięty po odebraniu nagrody.\nPełny zapis rozmowy znajdziesz w załączniku poniżej.",
+            description=f"Twój ticket **#{channel.name}** został automatycznie zamknięty po odebraniu nagrody.",
             color=discord.Color.blurple()
         )
         try:
-            file_obj = discord.File(io.BytesIO(transcript_text.encode("utf-8")), filename=f"ticket-{channel.name}.txt")
+            file_obj = discord.File(io.BytesIO(transcript_text.encode("utf-8")), filename=f"{channel.name}.txt")
             await winner.send(embed=embed_info, file=file_obj)
         except discord.Forbidden:
             pass
-        opinia_emb = discord.Embed(
-        title="⭐ Dziękujemy za odebranie nagrody w ObsShop!",
-        description=(
-            f"Cześć {winner.mention}!\n\n"
-            f"Twoja nagroda została pomyślnie nadana, a ticket zamknięty.\n"
-            f"Będziemy wdzięczni, jeśli klikniesz przycisk poniżej i zostawisz opinię na <#{OPINIE_CHANNEL_ID}>!"
-        ),
-        color=discord.Color.gold()
-    )
-    opinia_emb.set_footer(text="ObsShop • Twoja opinia jest dla nas ważna")
-    try:
-        await winner.send(embed=opinia_emb, view=OpiniaPVView(sprzedawca_name="ObsShop"))
-    except discord.Forbidden:
-        pass
 
+        opinia_emb = discord.Embed(
+            title="⭐ Dziękujemy za odebranie nagrody w ObsShop!",
+            description=(
+                f"Cześć {winner.mention}!\n\n"
+                f"Twoja nagroda została pomyślnie nadana, a ticket zamknięty.\n"
+                f"Będziemy wdzięczni, jeśli klikniesz przycisk poniżej i zostawisz opinię na <#{OPINIE_CHANNEL_ID}>!"
+            ),
+            color=discord.Color.gold()
+        )
+        opinia_emb.set_footer(text="ObsShop • Twoja opinia jest dla nas ważna")
+        try:
+            await winner.send(embed=opinia_emb, view=OpiniaPVView(sprzedawca_name="ObsShop"))
+        except discord.Forbidden:
+            pass
     except Exception:
         pass
+
     try:
-        await channel.delete(reason="Automatyczne zamknięcie ticketu po odbiorze nagrody z /drop")
+        await channel.delete(reason="Automatyczne zamknięcie ticketu po odebraniu nagrody")
     except discord.NotFound:
         pass
 COLOR_PRESETS = {
