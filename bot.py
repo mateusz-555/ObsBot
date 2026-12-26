@@ -269,7 +269,9 @@ class CloseTicketView(discord.ui.View):
         )
         opinia_emb.set_footer(text="ObsShop • Twoja opinia jest dla nas ważna")
         try:
-          if isinstance(target, discord.Member): await target.send(embed=opinia_emb, view=OpiniaPVView(sprzedawca_name=interaction.user.display_name))
+          if not isinstance(target, discord.Role) and not getattr(target, "bot", False):
+              user_obj = interaction.guild.get_member(target.id) or await bot.fetch_user(target.id)
+              await user_obj.send(embed=opinia_emb, view=OpiniaPVView(sprzedawca_name=interaction.user.display_name))
         except discord.Forbidden:
             pass
 
