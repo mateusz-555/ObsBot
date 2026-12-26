@@ -230,20 +230,23 @@ OSOBY_COUNTER_CHANNEL_ID = 1586180912884744213
 LEGITY_COUNTER_CHANNEL_ID = 1586181139163385856
 RANKING_SPRZEDAWCOW_CHANNEL_ID = 1586181954724696094
 KONKURS_SPRZ_FILE = "konkurs_sprzedawcow.json"
+KONKURS_SPRZ_STATE = {"active": False, "end_ts": 0, "prize": "", "message_id": None, "scores": {}}
 
 def load_konkurs_sprz() -> dict:
-    if os.path.exists(KONKURS_SPRZ_FILE):
+    if not KONKURS_SPRZ_STATE.get("active") and os.path.exists(KONKURS_SPRZ_FILE):
         try:
             with open(KONKURS_SPRZ_FILE, "r", encoding="utf-8") as f:
-                return json.load(f)
+                KONKURS_SPRZ_STATE.update(json.load(f))
         except Exception:
             pass
-    return {"active": False, "end_ts": 0, "prize": "", "message_id": None, "scores": {}}
+    return KONKURS_SPRZ_STATE
 
 def save_konkurs_sprz(data: dict):
+    KONKURS_SPRZ_STATE.clear()
+    KONKURS_SPRZ_STATE.update(data)
     try:
         with open(KONKURS_SPRZ_FILE, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+            json.dump(KONKURS_SPRZ_STATE, f, ensure_ascii=False, indent=2)
     except Exception:
         pass
 
