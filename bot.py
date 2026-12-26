@@ -2126,6 +2126,13 @@ async def on_member_join(member: discord.Member):
         await member.send(embed=embed, file=discord_file)
     except discord.Forbidden:
         pass
+    await update_all_counters(member.guild)
+@bot.listen("on_ready")
+async def start_counters_and_konkurs():
+    bot.add_view(ClosedTicketManageView())
+    bot.loop.create_task(konkurs_sprz_watcher())
+    for g in bot.guilds:
+        await update_all_counters(g)
 
 def parse_duration_seconds(text: str) -> int:
     text = text.strip().lower()
