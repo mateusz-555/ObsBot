@@ -623,6 +623,7 @@ class TicketSelect(discord.ui.Select):
             discord.SelectOption(label="Kolor nicku", value="kolor_nicku", emoji="🎨", description="Odbiór własnego koloru nicku z /drop"),
             discord.SelectOption(label="Pomoc", value="pomoc", emoji="🛠️", description="Pomoc z wymianą lub pytanie do administracji"),
             discord.SelectOption(label="Inne", value="inne", emoji="📩", description="Współpraca lub inna sprawa"),
+            discord.SelectOption(label="Konkursy", value="konkursy", description="Odbiór nagrody z konkursu", emoji="🎁"),
         ]
         super().__init__(placeholder="Wybierz temat ticketu", min_values=1, max_values=1, options=options, custom_id="obsshop_ticket_select")
 
