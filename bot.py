@@ -2281,16 +2281,6 @@ async def finish_konkurs_sprz(guild: discord.Guild):
     if ch:
         await ch.send(win_text)
 
-async def run_konkurs_sprz_timer(guild: discord.Guild, secs: int):
-    await asyncio.sleep(secs)
-    await finish_konkurs_sprz(guild)
-
-async def konkurs_sprz_watcher():
-    while True:
-        await asyncio.sleep(10)
-        try:
-            data = load_konkurs_sprz()
-            if data.get("active") and data.get("end_ts", 0) > 0:
 async def finish_konkurs_sprz(guild: discord.Guild):
     data = load_konkurs_sprz()
     if not data.get("active"):
