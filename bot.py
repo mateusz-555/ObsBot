@@ -223,35 +223,154 @@ class OpiniaPVView(discord.ui.View):
         modal.sprzedawca.default = self.sprzedawca_name
         await interaction.response.send_modal(modal)
         
+SPRZEDAWCA_ROLE_ID = 1579573517521911860
+WLASCICIEL_ROLE_ID = 1579516869482774528
+OSOBY_COUNTER_CHANNEL_ID = 1586180912884744213
+LEGITY_COUNTER_CHANNEL_ID = 1586181139163385856
+RANKING_SPRZEDAWCOW_CHANNEL_ID = 1586181954724696094
+KONKURS_SPRZ_FILE = "konkurs_sprzedawcow.json"
+
+def load_konkurs_sprz() -> dict:
+    if os.path.exists(KONKURS_SPRZ_FILE):
+        try:
+            with open(KONKURS_SPRZ_FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {"active": False, "end_ts": 0, "prize": "", "message_id": None, "scores": {}}
+
+def save_konkurs_sprz(data: dict):
+    try:
+        with open(KONKURS_SPRZ_FILE, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+def add_sprzedawca_point(member: discord.Member, tickets_delta: int = 0, legits_delta: int = 0) -> bool:
+    if not member or member.bot:
+        return False
+    if SPRZEDAWCA_ROLE_ID not in [r.id for r in member.roles]:
+        return False
+    data = load_konkurs_sprz()
+    if not data.get("active"):
+        return False
+    uid = str(member.id)
+    entry = data["scores"].get(uid, {"tickets": 0, "legits": 0})
+    entry["tickets"] = max(0, entry.get("tickets", 0) + tickets_delta)
+    entry["legits"] = max(0, entry.get("legits", 0) + legits_delta)
+    data["scores"][uid] = entry
+    save_konkurs_sprz(data)
+    return True
+
+class ClosedTicketManageView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(label="Przywróć ticket", style=discord.ButtonStyle.success, emoji="🔓", custom_id="reopen_ticket_btn")
+    async def reopen_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
+        user_roles = [r.id for r in interaction.user.roles]
+        if not any(r_id in user_roles for r_id in STAFF_ROLE_IDS) and not interaction.user.guild_permissions.administrator:
+            return await interaction.response.send_message("❌ Tylko ekipa **ObsShop** może przywrócić ticket!", ephemeral=True)
+
+        for target in interaction.channel.overwrites:
+            if isinstance(target, discord.Member) and not target.bot:
+                await interaction.channel.set_permissions(target, view_channel=True, send_messages=True, read_message_history=True)
+
+        new_name = interaction.channel.name.replace("zamkniety-", "", 1)
+        try:
+            await interaction.channel.edit(name=new_name)
+        except Exception:
+            pass
+        await interaction.response.send_message(f"🔓 Ticket został przywrócony przez {interaction.user.mention}! Klient odzyskał dostęp do kanału.")
+
+    @discord.ui.button(label="Usuń na stałe", style=discord.ButtonStyle.danger, emoji="🗑️", custom_id="delete_ticket_perm_btn")
+    async def delete_ticket_perm(self, interaction: discord.Interaction, button: discord.ui.Button):
+        user_roles = [r.id for r in interaction.user.roles]
+        if not any(r_id in user_roles for r_id in STAFF_ROLE_IDS) and not interaction.user.guild_permissions.administrator:
+            return await interaction.response.send_message("❌ Tylko ekipa **ObsShop** może usunąć ticket!", ephemeral=True)
+        await interaction.response.send_message("🗑️ Usuwam kanał ticketu...", ephemeral=True)
+        await interaction.channel.delete(reason=f"Ticket usunięty na stałe przez {interaction.user}")
 class CloseTicketView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
 
+    @discord.ui.button(label="Odbierz ticket", style=discord.ButtonStyle.success, emoji="🙋", custom_id="claim_ticket_btn")
+    async def claim_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
+        user_roles = [r.id for r in interaction.user.roles]
+        if not any(r_id in user_roles for r_id in STAFF_ROLE_IDS) and not interaction.user.guild_permissions.administrator:
+            return await interaction.response.send_message("❌ Tylko ekipa **ObsShop** może odbierać tickety!", ephemeral=True)
+
+        if interaction.channel.topic and interaction.channel.topic.startswith("CLAIMED:"):
+            claimer_id = interaction.channel.topic.split(":")[1]
+            return await interaction.response.send_message(f"⚠️ Ten ticket został już odebrany przez <@{claimer_id}>!", ephemeral=True)
+
+        for target in list(interaction.channel.overwrites.keys()):
+            if isinstance(target, discord.Role) and target.id in STAFF_ROLE_IDS:
+                if target.id != WLASCICIEL_ROLE_ID and target.id not in OWNER_DEPUTY_IDS:
+                    await interaction.channel.set_permissions(target, view_channel=False)
+
+        await interaction.channel.set_permissions(interaction.user, view_channel=True, send_messages=True, read_message_history=True)
+        await interaction.channel.edit(topic=f"CLAIMED:{interaction.user.id}")
+
+        if add_sprzedawca_point(interaction.user, tickets_delta=1):
+            await refresh_konkurs_sprz_board(interaction.guild)
+
+        await interaction.response.send_message(f"✅ Ticket został odebrany przez {interaction.user.mention}! Pozostali sprzedawcy nie widzą już tego kanału.")
+
+    @discord.ui.button(label="Zwolnij ticket", style=discord.ButtonStyle.secondary, emoji="🔓", custom_id="unclaim_ticket_btn")
+    async def unclaim_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
+        user_roles = [r.id for r in interaction.user.roles]
+        is_boss = (WLASCICIEL_ROLE_ID in user_roles) or any(r_id in user_roles for r_id in OWNER_DEPUTY_IDS) or (interaction.user.id == interaction.guild.owner_id)
+        if not is_boss:
+            return await interaction.response.send_message("❌ Tylko **Właściciel** i **Zastępca właściciela** mogą zwolnić odebrany ticket!", ephemeral=True)
+
+        if not interaction.channel.topic or not interaction.channel.topic.startswith("CLAIMED:"):
+            return await interaction.response.send_message("⚠️ Ten ticket nie jest obecnie przez nikogo odebrany.", ephemeral=True)
+
+        old_claimer_id = int(interaction.channel.topic.split(":")[1])
+        old_member = interaction.guild.get_member(old_claimer_id)
+        if old_member:
+            await interaction.channel.set_permissions(old_member, overwrite=None)
+            if add_sprzedawca_point(old_member, tickets_delta=-1):
+                await refresh_konkurs_sprz_board(interaction.guild)
+
+        for r_id in STAFF_ROLE_IDS:
+            role_obj = interaction.guild.get_role(r_id)
+            if role_obj:
+                await interaction.channel.set_permissions(role_obj, view_channel=True, send_messages=True, read_message_history=True)
+
+        await interaction.channel.edit(topic=None)
+        await interaction.response.send_message(f"🔓 Ticket został zwolniony przez {interaction.user.mention} i ponownie widzą go wszyscy sprzedawcy!")
+
     @discord.ui.button(label="Zmień nazwę", style=discord.ButtonStyle.secondary, emoji="✏️", custom_id="rename_ticket_btn")
     async def rename_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
         user_roles = [r.id for r in interaction.user.roles]
-        if not any(r_id in user_roles for r_id in OWNER_DEPUTY_IDS):
-            return await interaction.response.send_message("❌ Zmieniać nazwę ticketu może tylko **Właściciel** lub **Zastępca**!", ephemeral=True)
+        if not any(r_id in user_roles for r_id in STAFF_ROLE_IDS) and not interaction.user.guild_permissions.administrator:
+            return await interaction.response.send_message("❌ Tylko ekipa **ObsShop** może zmieniać nazwę ticketu!", ephemeral=True)
         await interaction.response.send_modal(RenameTicketModal())
 
     @discord.ui.button(label="Zamknij ticket", style=discord.ButtonStyle.danger, emoji="🔒", custom_id="close_ticket_btn")
     async def close_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.send_message("🔒 Wysyłam zapis rozmowy na PV do klienta i zamykam ticket...", ephemeral=True)
+        await interaction.response.defer(ephemeral=True)
 
-        lines = [f"=== ZAPIS TICKETU: #{interaction.channel.name} ===", f"Zamknął: {interaction.user} ({interaction.user.id})\n"]
-        async for msg in interaction.channel.history(limit=500, oldest_first=True):
+        lines = [f"=== ZAPIS TICKETU: #{interaction.channel.name} ==="]
+        async for msg in interaction.channel.history(limit=200, oldest_first=True):
             time_str = msg.created_at.strftime("%Y-%m-%d %H:%M")
-            content = msg.content or ("[Embed / Załącznik]" if msg.embeds or msg.attachments else "")
-            lines.append(f"[{time_str}] {msg.author.name}: {content}")
+            content = msg.content or ("[Załącznik / Embed]" if (msg.attachments or msg.embeds) else "")
+            lines.append(f"[{time_str}] {msg.author}: {content}")
 
         transcript_text = "\n".join(lines)
         embed_info = discord.Embed(
             title="📁 Zapis rozmowy z ticketu • ObsShop",
-            description=f"Twój ticket **`#{interaction.channel.name}`** został zamknięty.\nPełny zapis rozmowy znajdziesz w załączniku poniżej.",
+            description=f"Twój ticket **#{interaction.channel.name}** został zamknięty.\nPełny zapis rozmowy znajdziesz w załączniku poniżej.",
             color=discord.Color.blurple()
         )
-        for target in interaction.channel.overwrites:
+
+        for target in list(interaction.channel.overwrites.keys()):
             if isinstance(target, discord.Member) and not target.bot:
+                target_roles = [r.id for r in target.roles]
+                if not any(r_id in target_roles for r_id in STAFF_ROLE_IDS):
+                    await interaction.channel.set_permissions(target, view_channel=False)
                 try:
                     file_obj = discord.File(io.BytesIO(transcript_text.encode("utf-8")), filename=f"{interaction.channel.name}.txt")
                     await target.send(embed=embed_info, file=file_obj)
@@ -262,11 +381,22 @@ class CloseTicketView(discord.ui.View):
                     )
                     opinia_emb.set_footer(text="ObsShop • Twoja opinia jest dla nas ważna")
                     await target.send(embed=opinia_emb, view=OpiniaPVView(sprzedawca_name=interaction.user.display_name))
-                except Exception as err:
-                    print("BLAD OPINII:", err)   
+                except Exception:
+                    pass
 
-        await asyncio.sleep(15)
-        await interaction.channel.delete(reason=f"Ticket zamknięty przez {interaction.user}")
+        if not interaction.channel.name.startswith("zamkniety-"):
+            try:
+                await interaction.channel.edit(name=f"zamkniety-{interaction.channel.name}"[:95])
+            except Exception:
+                pass
+
+        closed_emb = discord.Embed(
+            title="🔒 Ticket zamknięty",
+            description=f"Ticket został natychmiast zamknięty przez {interaction.user.mention} i ukryty przed klientem.\nJeśli kliknąłeś przez przypadek, kliknij **🔓 Przywróć ticket**.",
+            color=discord.Color.orange()
+        )
+        await interaction.channel.send(embed=closed_emb, view=ClosedTicketManageView())
+        await interaction.followup.send("✅ Ticket zamknięty natychmiastowo!", ephemeral=True)
 
 async def auto_close_ticket_after_15s(channel: discord.TextChannel, winner: discord.Member):
     await asyncio.sleep(15)
@@ -1996,7 +2126,200 @@ async def on_member_join(member: discord.Member):
         await member.send(embed=embed, file=discord_file)
     except discord.Forbidden:
         pass
-        
+
+def parse_duration_seconds(text: str) -> int:
+    text = text.strip().lower()
+    total = 0
+    for num, unit in re.findall(r"(\d+)\s*([dhms])", text):
+        n = int(num)
+        if unit == "d":
+            total += n * 86400
+        elif unit == "h":
+            total += n * 3600
+        elif unit == "m":
+            total += n * 60
+        elif unit == "s":
+            total += n
+    if total == 0 and text.isdigit():
+        total = int(text) * 86400
+    return total
+
+def build_konkurs_sprz_embed(data: dict) -> discord.Embed:
+    active = data.get("active", False)
+    prize = data.get("prize", "Nagroda niespodzianka")
+    end_ts = data.get("end_ts", 0)
+    scores = data.get("scores", {})
+
+    ranked = []
+    for uid, st in scores.items():
+        t_cnt = st.get("tickets", 0)
+        l_cnt = st.get("legits", 0)
+        pts = t_cnt + l_cnt
+        if pts > 0:
+            ranked.append((uid, pts, t_cnt, l_cnt))
+    ranked.sort(key=lambda x: (x[1], x[2], x[3]), reverse=True)
+
+    status_line = f"🟢 **AKTYWNY** • Koniec: <t:{end_ts}:R> (<t:{end_ts}:f>)" if active else "🔴 **ZAKOŃCZONY**"
+    lines = [
+        f"🎁 **Nagroda:** {prize}",
+        f"⏱️ **Status:** {status_line}",
+        "📌 *Zlicza odebrane tickety + potwierdzone legit checki wyłącznie dla roli <@&1579573517521911860>.*",
+        "",
+        "### 🏆 Aktualny Ranking Sprzedawców:"
+    ]
+
+    if not ranked:
+        lines.append("> *Brak jeszcze punktów — odbierz ticket lub zbierz legit checka!*")
+    else:
+        medals = ["🥇", "🥈", "🥉"]
+        for idx, (uid, pts, t_cnt, l_cnt) in enumerate(ranked[:15]):
+            prefix = medals[idx] if idx < 3 else f"**{idx + 1}.**"
+            lines.append(f"{prefix} <@{uid}> — **{pts} pkt** (`🙋 {t_cnt}` ticketów | `✅ {l_cnt}` legitów)")
+
+    embed = discord.Embed(
+        title="🏆 KONKURS SPRZEDAWCÓW • ObsShop",
+        description="\n".join(lines),
+        color=discord.Color.gold() if active else discord.Color.dark_grey()
+    )
+    embed.set_footer(text="ObsShop • Tablica aktualizowana automatycznie na żywo")
+    return embed
+
+async def refresh_konkurs_sprz_board(guild: discord.Guild):
+    if not guild or not RANKING_SPRZEDAWCOW_CHANNEL_ID:
+        return
+    ch = guild.get_channel(RANKING_SPRZEDAWCOW_CHANNEL_ID)
+    if not ch:
+        return
+    data = load_konkurs_sprz()
+    msg_id = data.get("message_id")
+    embed = build_konkurs_sprz_embed(data)
+    if msg_id:
+        try:
+            msg = await ch.fetch_message(msg_id)
+            await msg.edit(embed=embed)
+            return
+        except Exception:
+            pass
+    sent = await ch.send(embed=embed)
+    data["message_id"] = sent.id
+    save_konkurs_sprz(data)
+async def finish_konkurs_sprz(guild: discord.Guild):
+    data = load_konkurs_sprz()
+    if not data.get("active"):
+        return
+    data["active"] = False
+    save_konkurs_sprz(data)
+    await refresh_konkurs_sprz_board(guild)
+
+    ch = guild.get_channel(RANKING_SPRZEDAWCOW_CHANNEL_ID)
+    scores = data.get("scores", {})
+    ranked = sorted(
+        [(uid, st.get("tickets", 0) + st.get("legits", 0)) for uid, st in scores.items() if (st.get("tickets", 0) + st.get("legits", 0)) > 0],
+        key=lambda x: x[1],
+        reverse=True
+    )
+    if not ranked:
+        if ch:
+            await ch.send("🏁 **Konkurs sprzedawców zakończony!** W tym okresie żaden sprzedawca nie zdobył punktów.")
+        return
+
+    winner_id, top_pts = ranked[0]
+    winner_member = guild.get_member(int(winner_id))
+    prize = data.get("prize", "Nagroda")
+
+    win_text = (
+        f"🎉 **KONKURS SPRZEDAWCÓW ZAKOŃCZONY!**\n\n"
+        f"🥇 Zwycięzcą zostaje <@{winner_id}> z wynikiem **{top_pts} pkt**!\n"
+        f"🎁 **Nagroda:** {prize}\n"
+        f"📩 **Otwórz ticket w kategorii `KONKURSY`, aby odebrać swoją nagrodę!**"
+    )
+    if ch:
+        await ch.send(win_text)
+    if winner_member:
+        try:
+            await winner_member.send(win_text)
+        except Exception:
+            pass
+
+async def konkurs_sprz_watcher():
+    await bot.wait_until_ready()
+    while not bot.is_closed():
+        try:
+            data = load_konkurs_sprz()
+            if data.get("active") and data.get("end_ts", 0) > 0:
+                if int(time.time()) >= data["end_ts"]:
+                    for g in bot.guilds:
+                        await finish_konkurs_sprz(g)
+        except Exception:
+            pass
+        await asyncio.sleep(15)
+
+@bot.tree.command(name="konkurs_sprzedawcow", description="Uruchom konkurs na żywo dla sprzedawców (tylko Właściciel)")
+@app_commands.describe(nagroda="Nagroda dla zwycięzcy (np. 500k LF)", czas="Czas trwania np. 7d, 24h, 30m")
+async def konkurs_sprzedawcow_cmd(interaction: discord.Interaction, nagroda: str, czas: str):
+    user_roles = [r.id for r in interaction.user.roles]
+    if WLASCICIEL_ROLE_ID not in user_roles and interaction.user.id != interaction.guild.owner_id:
+        return await interaction.response.send_message("❌ Tylko **Właściciel** może uruchomić konkurs sprzedawców!", ephemeral=True)
+
+    secs = parse_duration_seconds(czas)
+    if secs < 30:
+        return await interaction.response.send_message("❌ Podaj poprawny czas (np. `7d`, `24h`, `30m`).", ephemeral=True)
+
+    end_ts = int(time.time()) + secs
+    data = {
+        "active": True,
+        "end_ts": end_ts,
+        "prize": nagroda,
+        "message_id": None,
+        "scores": {}
+    }
+    save_konkurs_sprz(data)
+    await refresh_konkurs_sprz_board(interaction.guild)
+    await interaction.response.send_message(f"✅ Konkurs sprzedawców wystartował na kanale <#{RANKING_SPRZEDAWCOW_CHANNEL_ID}>!", ephemeral=True)
+
+async def update_all_counters(guild: discord.Guild):
+    if not guild:
+        return
+    await update_opinie_counter(guild)
+    osoby_ch = guild.get_channel(OSOBY_COUNTER_CHANNEL_ID)
+    if osoby_ch:
+        try:
+            await osoby_ch.edit(name=f"👥・Osoby: {guild.member_count}")
+        except Exception:
+            pass
+    legity_ch = guild.get_channel(LEGITY_COUNTER_CHANNEL_ID)
+    src_legit = guild.get_channel(LEGIT_CHANNEL_ID)
+    if legity_ch and src_legit:
+        cnt = 0
+        async for m in src_legit.history(limit=1000):
+            if not m.author.bot or m.embeds or m.attachments:
+                cnt += 1
+        try:
+            await legity_ch.edit(name=f"✅・Legity: {cnt}")
+        except Exception:
+            pass
+
+@bot.event
+async def on_member_remove(member: discord.Member):
+    await update_all_counters(member.guild)
+
+@bot.event
+async def on_message_delete(message: discord.Message):
+    if not message.guild:
+        return
+    if message.channel.id in (OPINIE_CHANNEL_ID, LEGIT_CHANNEL_ID):
+        await update_all_counters(message.guild)
+
+@bot.listen("on_message")
+async def track_legits_and_counters(message: discord.Message):
+    if not message.guild or message.author.bot:
+        return
+    if message.channel.id == LEGIT_CHANNEL_ID:
+        await update_all_counters(message.guild)
+        for mentioned in message.mentions:
+            if add_sprzedawca_point(mentioned, legits_delta=1):
+                await refresh_konkurs_sprz_board(message.guild)
+
 app = Flask("")
 
 @app.route("/")
