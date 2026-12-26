@@ -2131,9 +2131,13 @@ async def start_counters_and_konkurs():
 def parse_duration_seconds(text: str) -> int:
     text = text.strip().lower()
     total = 0
-    for num, unit in re.findall(r"(\d+)\s*([dhms])", text):
+    for num, unit in re.findall(r"(\d+)\s*(mo|mies|w|d|h|m|s)", text):
         n = int(num)
-        if unit == "d":
+        if unit in ("mo", "mies"):
+            total += n * 2592000
+        elif unit == "w":
+            total += n * 604800
+        elif unit == "d":
             total += n * 86400
         elif unit == "h":
             total += n * 3600
@@ -2256,15 +2260,17 @@ async def konkurs_sprz_watcher():
         await asyncio.sleep(15)
 
 @bot.tree.command(name="konkurs_sprzedawcow", description="Uruchom konkurs na żywo dla sprzedawców (tylko Właściciel)")
-@app_commands.describe(nagroda="Nagroda dla zwycięzcy (np. 500k LF)", czas="Czas trwania np. 7d, 24h, 30m")
+@app_commands.describe(nagroda="Nagroda dla zwycięzcy (np. 500k LF)", czas="Czas trwania np. 1mo, 7d, 24h, 30m")
 async def konkurs_sprzedawcow_cmd(interaction: discord.Interaction, nagroda: str, czas: str):
     user_roles = [r.id for r in interaction.user.roles]
     if WLASCICIEL_ROLE_ID not in user_roles and interaction.user.id != interaction.guild.owner_id:
         return await interaction.response.send_message("❌ Tylko **Właściciel** może uruchomić konkurs sprzedawców!", ephemeral=True)
 
+    await interaction.response.defer(ephemeral=True)
+
     secs = parse_duration_seconds(czas)
     if secs < 30:
-        return await interaction.response.send_message("❌ Podaj poprawny czas (np. `7d`, `24h`, `30m`).", ephemeral=True)
+        return await interaction.followup.send("❌ Podaj poprawny czas (np. `1mo`, `7d`, `24h`, `30m`).", ephemeral=True)
 
     end_ts = int(time.time()) + secs
     data = {
@@ -2276,7 +2282,7 @@ async def konkurs_sprzedawcow_cmd(interaction: discord.Interaction, nagroda: str
     }
     save_konkurs_sprz(data)
     await refresh_konkurs_sprz_board(interaction.guild)
-    await interaction.response.send_message(f"✅ Konkurs sprzedawców wystartował na kanale <#{RANKING_SPRZEDAWCOW_CHANNEL_ID}>!", ephemeral=True)
+    await interaction.followup.send(f"✅ Konkurs sprzedawców wystartował na kanale <#{RANKING_SPRZEDAWCOW_CHANNEL_ID}>!", ephemeral=True)
 
 async def update_all_counters(guild: discord.Guild):
     if not guild:
