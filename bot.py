@@ -2154,7 +2154,7 @@ async def on_member_join(member: discord.Member):
 @bot.listen("on_ready")
 async def start_counters_and_konkurs():
     bot.add_view(ClosedTicketManageView())
-        for g in bot.guilds:
+    for g in bot.guilds:
         await update_all_counters(g)
 
 def parse_duration_seconds(text: str) -> int:
