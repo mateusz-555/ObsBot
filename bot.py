@@ -2168,7 +2168,9 @@ def build_konkurs_sprz_embed(data: dict) -> discord.Embed:
             ranked.append((uid, pts, t_cnt, l_cnt))
     ranked.sort(key=lambda x: (x[1], x[2], x[3]), reverse=True)
 
-    status_line = f"🟢 **AKTYWNY** • Koniec: <t:{end_ts}:R> (<t:{end_ts}:f>)" if active else "🔴 **ZAKOŃCZONY**"
+    if active and end_ts > 0 and int(time.time()) >= end_ts:
+        active = False
+    status_line = f"🟢 **AKTYWNY** • Koniec: <t:{end_ts}:R> (<t:{end_ts}:f>)" if active else f"🔴 **NIEAKTUALNY (Zakończony)** • Zakończono: <t:{end_ts}:f>"
     lines = [
         f"🎁 **Nagroda:** {prize}",
         f"⏱️ **Status:** {status_line}",
@@ -2286,6 +2288,7 @@ async def konkurs_sprzedawcow_cmd(interaction: discord.Interaction, nagroda: str
     }
     save_konkurs_sprz(data)
     await refresh_konkurs_sprz_board(interaction.guild)
+    bot.loop.create_task(konkurs_sprz_watcher())
     await interaction.followup.send(f"✅ Konkurs sprzedawców wystartował na kanale <#{RANKING_SPRZEDAWCOW_CHANNEL_ID}>!", ephemeral=True)
 
 async def update_all_counters(guild: discord.Guild):
