@@ -274,8 +274,6 @@ class CloseTicketView(discord.ui.View):
               await user_obj.send(embed=opinia_emb, view=OpiniaPVView(sprzedawca_name=interaction.user.display_name))
         except discord.Forbidden:
             pass
-
-
         await interaction.channel.delete(reason=f"Ticket zamknięty przez {interaction.user}")
 async def auto_close_ticket_after_15s(channel: discord.TextChannel, winner: discord.Member):
     await asyncio.sleep(15)
