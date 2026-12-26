@@ -1574,20 +1574,32 @@ async def konkurs(interaction: discord.Interaction, nagroda: str, czas_minuty: a
         item.disabled = True
         item.label = "Konkurs zakończony"
     if len(view.participants) == 0:
-        end_embed = discord.Embed(title="🎉 KONKURS ZAKOŃCZONY", description=f"🎁 **Nagroda:** {nagroda}\n\n❌ Nikt nie wziął udziału.", color=discord.Color.red())
+        end_embed = discord.Embed(
+            title="🔴 KONKURS ZAKOŃCZONY • ObsShop",
+            description=f"🎁 **Nagroda:** {nagroda}\n❌ **Wynik:** Brak uczestników w tym konkursie.",
+            color=discord.Color.red()
+        )
+        end_embed.set_footer(text="ObsShop • Konkurs nieaktualny")
         await msg.edit(embed=end_embed, view=view)
+        await target.send(f"🔴 **Konkurs o `{nagroda}` został zakończony!** Niestety nikt nie wziął udziału.")
     else:
         winners_ids = random.sample(list(view.participants), min(wygrani, len(view.participants)))
         winners_mentions = ", ".join(f"<@{uid}>" for uid in winners_ids)
-        end_embed = discord.Embed(title="🎉 KONKURS ZAKOŃCZONY", description=f"🎁 **Nagroda**\n{nagroda}", color=discord.Color.dark_theme())
-        end_embed.add_field(name="🏆 Liczba zwycięzców:", value=str(wygrani), inline=False)
-        end_embed.add_field(name="👥 Uczestnicy:", value=str(len(view.participants)), inline=False)
-        end_embed.add_field(name="👑 Organizator:", value=interaction.user.mention, inline=False)
-        end_embed.add_field(name="🥇 Zwycięzcy:", value=winners_mentions, inline=False)
+        end_embed = discord.Embed(
+            title="🔴 KONKURS ZAKOŃCZONY • ObsShop",
+            description=f"🎁 **Nagroda:** {nagroda}\n🏆 **Zwycięzcy:** {winners_mentions}\n📩 **Aby odebrać nagrodę, otwórz ticket o kategorii `KONKURSY`!**",
+            color=discord.Color.red()
+        )
+        end_embed.add_field(name="👥 Liczba uczestników", value=str(len(view.participants)), inline=True)
+        end_embed.add_field(name="👑 Organizator", value=interaction.user.mention, inline=True)
         end_embed.set_footer(text="ObsShop • Konkurs zakończony")
         await msg.edit(embed=end_embed, view=view)
-        await target.send(f"🎉 **Konkurs zakończony!**\n🏆 **Zwycięzcy:** {winners_mentions}\n🎁 **Nagroda:** {nagroda}")
-
+        await target.send(
+            f"🎉 **KONKURS ZAKOŃCZONY!**\n"
+            f"🏆 Gratulacje {winners_mentions}! Wygrywasz: **{nagroda}**!\n"
+            f"📩 **Aby odebrać nagrodę, otwórz ticket o kategorii `KONKURSY`!**"
+        )
+ 
 last_drop_wins = {}
 claimed_drop_msg_ids = set()
 
