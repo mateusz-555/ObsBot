@@ -384,12 +384,6 @@ class CloseTicketView(discord.ui.View):
                 except Exception:
                     pass
 
-        if not interaction.channel.name.startswith("zamkniety-"):
-            try:
-                await interaction.channel.edit(name=f"zamkniety-{interaction.channel.name}"[:95])
-            except Exception:
-                pass
-
         closed_emb = discord.Embed(
             title="🔒 Ticket zamknięty",
             description=f"Ticket został natychmiast zamknięty przez {interaction.user.mention} i ukryty przed klientem.\nJeśli kliknąłeś przez przypadek, kliknij **🔓 Przywróć ticket**.",
