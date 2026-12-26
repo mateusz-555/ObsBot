@@ -1553,20 +1553,32 @@ async def log_sprzedazy(interaction: discord.Interaction):
 
 # ================= KONKURSY, DROP (5K-15K LF + RABATY), INVITES =================
 
-@bot.tree.command(name="konkurs", description="Tworzy konkurs na kanale #konkursy")
-@app_commands.describe(nagroda="Co jest do wygrania", czas_minuty="Czas w minutach (np. 60)", wygrani="Liczba zwycięzców")
+@bot.tree.command(name="konkurs", description="Uruchom konkurs na kanale konkursowym")
+@app_commands.describe(
+    nagroda="Co jest do wygrania",
+    czas_minuty="Czas trwania konkursu w minutach",
+    wygrani="Wybierz ilu ma być wygranych"
+)
+@app_commands.choices(wygrani=[
+    app_commands.Choice(name="1 wygrany", value=1),
+    app_commands.Choice(name="2 wygranych", value=2),
+    app_commands.Choice(name="3 wygranych", value=3),
+    app_commands.Choice(name="4 wygranych", value=4),
+    app_commands.Choice(name="5 wygranych", value=5),
+])
 @is_admin_staff()
-async def konkurs(interaction: discord.Interaction, nagroda: str, czas_minuty: app_commands.Range[int, 1, 10080], wygrani: app_commands.Range[int, 1, 20] = 1):
-    target = interaction.guild.get_channel(GIVEAWAY_CHANNEL_ID) or interaction.channel
+async def konkurs(interaction: discord.Interaction, nagroda: str, czas_minuty: int, wygrani: app_commands.Choice[int]):
+    wygrani_val = wygrani.value
+    target = interaction.guild.get_channel(KONKURSY_CHANNEL_ID) or interaction.channel
     end_time = discord.utils.utcnow() + datetime.timedelta(minutes=czas_minuty)
     timestamp = int(end_time.timestamp())
-    view = GiveawayView(nagroda, wygrani, interaction.user)
-    embed = discord.Embed(title="🎉 KONKURS • ObsShop", description=f"🎁 **Nagroda:** {nagroda}\n⏰ **Koniec:** <t:{timestamp}:R> (<t:{timestamp}:f>)", color=discord.Color.green())
-    embed.add_field(name="🏆 Liczba zwycięzców:", value=str(wygrani), inline=True)
-    embed.add_field(name="👥 Uczestnicy:", value="0", inline=True)
-    embed.add_field(name="👑 Organizator:", value=interaction.user.mention, inline=True)
+    view = GiveawayView(nagroda, wygrani_val)
+    embed = discord.Embed(title="🎉 KONKURS • ObsShop", description=f"🎁 **Nagroda:** {nagroda}\n⏱️ **Koniec:** <t:{timestamp}:R> (<t:{timestamp}:f>)", color=discord.Color.gold())
+    embed.add_field(name="🏆 Liczba zwycięzców", value=str(wygrani_val), inline=True)
+    embed.add_field(name="👥 Uczestnicy", value="0", inline=True)
+    embed.add_field(name="👑 Organizator", value=interaction.user.mention, inline=True)
     embed.set_footer(text="Kliknij zielony przycisk poniżej, aby wziąć udział!")
-    await interaction.response.send_message(f"✅ Uruchomiono konkurs na {target.mention}!", ephemeral=True)
+    await interaction.response.send_message(f"✅ Konkurs wystartował na {target.mention}!", ephemeral=True)
     msg = await target.send(embed=embed, view=view)
     await asyncio.sleep(czas_minuty * 60)
 
@@ -1583,7 +1595,7 @@ async def konkurs(interaction: discord.Interaction, nagroda: str, czas_minuty: a
         await msg.edit(embed=end_embed, view=view)
         await target.send(f"🔴 **Konkurs o `{nagroda}` został zakończony!** Niestety nikt nie wziął udziału.")
     else:
-        winners_ids = random.sample(list(view.participants), min(wygrani, len(view.participants)))
+        winners_ids = random.sample(list(view.participants), min(wygrani_val, len(view.participants)))
         winners_mentions = ", ".join(f"<@{uid}>" for uid in winners_ids)
         end_embed = discord.Embed(
             title="🔴 KONKURS ZAKOŃCZONY • ObsShop",
