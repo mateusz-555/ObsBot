@@ -659,6 +659,7 @@ class TicketSelect(discord.ui.Select):
             "kolor_nicku": (f"🎨 Ticket #{ticket_counter:04d}: KOLOR NICKU", f"Witaj {interaction.user.mention}!\n\n• Wyślij tutaj **screena (SS)** swojej wygranej z kanału <#{DROP_CHANNEL_ID}>.\n• Bot wyświetli formularz wyboru koloru Twojego nicku!"),
             "pomoc": (f"🛠️ Ticket #{ticket_counter:04d}: POMOC", f"Witaj {interaction.user.mention}!\n\n**Notatka wsparcia:**\n• Opisz dokładnie swój problem lub pytanie.\n• Podaj swój **nick z gry**."),
             "inne": (f"📩 Ticket #{ticket_counter:04d}: INNE", f"Witaj {interaction.user.mention}!\n\n**Notatka:**\n• Opisz szczegółowo swoją sprawę lub propozycję współpracy.")
+            "konkursy": (f"🎁 Ticket #{ticket_counter:04d} • Konkursy", "Napisz, jaki konkurs wygrałeś i jaką nagrodę masz do odebrania!"),
         }
         title, desc = notes[choice]
         ticket_category = guild.get_channel(TICKET_CATEGORY_ID) or interaction.channel.category
