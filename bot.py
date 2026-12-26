@@ -250,35 +250,29 @@ class CloseTicketView(discord.ui.View):
             description=f"Twój ticket **`#{interaction.channel.name}`** został zamknięty.\nPełny zapis rozmowy znajdziesz w załączniku poniżej.",
             color=discord.Color.blurple()
         )
-
         for target in interaction.channel.overwrites:
             if isinstance(target, discord.Member) and not target.bot:
                 try:
-                    file_obj = discord.File(io.BytesIO(transcript_text.encode("utf-8")), filename=f"ticket-{interaction.channel.name}.txt")
+                    file_obj = discord.File(io.BytesIO(transcript_text.encode("utf-8")), filename=f"{interaction.channel.name}.txt")
                     await target.send(embed=embed_info, file=file_obj)
-                except discord.Forbidden:
-                    pass
-        opinia_emb = discord.Embed(
-            title="⭐ Dziękujemy za skorzystanie z ObsShop!",
-            description=(
-                f"Cześć {target.mention}!\n\n"
-                f"Twój ticket został właśnie zamknięty przez **{interaction.user.display_name}**.\n"
-                f"Kliknij przycisk poniżej i zostaw swoją opinię — od razu pojawi się na kanale <#{OPINIE_CHANNEL_ID}>!"
-            ),
-            color=discord.Color.gold()
-        )
-        opinia_emb.set_footer(text="ObsShop • Twoja opinia jest dla nas ważna")
-        try:
-          if not isinstance(target, discord.Role) and not getattr(target, "bot", False):
-              user_obj = interaction.guild.get_member(target.id) or await bot.fetch_user(target.id)
-              await user_obj.send(embed=opinia_emb, view=OpiniaPVView(sprzedawca_name=interaction.user.display_name))
-        except discord.Forbidden:
-            pass
+                    opinia_emb = discord.Embed(
+                        title="⭐ Dziękujemy za skorzystanie z ObsShop!",
+                        description=f"Cześć {target.mention}!\n\nTwój ticket został zamknięty przez **{interaction.user.display_name}**.\nKliknij przycisk poniżej i zostaw opinię na <#{OPINIE_CHANNEL_ID}>!",
+                        color=discord.Color.gold()
+                    )
+                    opinia_emb.set_footer(text="ObsShop • Twoja opinia jest dla nas ważna")
+                    await target.send(embed=opinia_emb, view=OpiniaPVView(sprzedawca_name=interaction.user.display_name))
+                except Exception as err:
+                    print("BLAD OPINII:", err)   
+
+        await asyncio.sleep(15)
         await interaction.channel.delete(reason=f"Ticket zamknięty przez {interaction.user}")
+
 async def auto_close_ticket_after_15s(channel: discord.TextChannel, winner: discord.Member):
     await asyncio.sleep(15)
     lines = [f"=== ZAPIS TICKETU: #{channel.name} ==="]
     try:
+
         async for msg in channel.history(limit=200, oldest_first=True):
             time_str = msg.created_at.strftime("%Y-%m-%d %H:%M")
             content = msg.content or ("[Załącznik / Embed]" if (msg.attachments or msg.embeds) else "")
