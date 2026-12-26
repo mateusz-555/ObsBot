@@ -2154,8 +2154,7 @@ async def on_member_join(member: discord.Member):
 @bot.listen("on_ready")
 async def start_counters_and_konkurs():
     bot.add_view(ClosedTicketManageView())
-    bot.loop.create_task(konkurs_sprz_watcher())
-    for g in bot.guilds:
+        for g in bot.guilds:
         await update_all_counters(g)
 
 def parse_duration_seconds(text: str) -> int:
@@ -2292,11 +2291,130 @@ async def konkurs_sprz_watcher():
         try:
             data = load_konkurs_sprz()
             if data.get("active") and data.get("end_ts", 0) > 0:
-                if int(time.time()) >= data["end_ts"]:
-                    for g in bot.guilds:
-                        await finish_konkurs_sprz(g)
-        except Exception:
-            pass
+async def finish_konkurs_sprz(guild: discord.Guild):
+    data = load_konkurs_sprz()
+    if not data.get("active"):
+        return
+    data["active"] = False
+    save_konkurs_sprz(data)
+    await refresh_konkurs_sprz_board(guild)
+
+    ch = guild.get_channel(RANKING_SPRZEDAWCOW_CHANNEL_ID)
+    scores = data.get("scores", {})
+    winners_count = max(1, min(3, int(data.get("winners_count", 1))))
+    prizes = [
+        data.get("prize_1") or data.get("prize", "Nagroda 1. miejsca"),
+        data.get("prize_2") or "Brak",
+        data.get("prize_3") or "Brak"
+    ]
+    ranked = sorted(
+        [(uid, st.get("tickets", 0) + st.get("legits", 0)) for uid, st in scores.items() if (st.get("tickets", 0) + st.get("legits", 0)) > 0],
+        key=lambda x: x[1],
+        reverse=True
+    )
+    if not ranked:
+        if ch:
+            await ch.send("🔴 **KONKURS SPRZEDAWCÓW NIEAKTUALNY (Zakończony)!** W tym okresie żaden sprzedawca nie zdobył punktów.")
+        return
+
+    top_winners = ranked[:winners_count]
+    medals = ["🥇 1. miejsce", "🥈 2. miejsce", "🥉 3. miejsce"]
+    winners_lines = []
+    for idx, (uid, pts) in enumerate(top_winners):
+        p_txt = prizes[idx] if idx < len(prizes) and prizes[idx] != "Brak" else prizes[0]
+        winners_lines.append(f"{medals[idx]}: <@{uid}> (**{pts} pkt**) → 🎁 **{p_txt}**")
+
+    win_text = (
+        f"🎉 **KONKURS SPRZEDAWCÓW ZAKOŃCZONY!**\n\n"
+        + "\n".join(winners_lines)
+        + f"\n\n📩 **Aby odebrać swoją nagrodę, otwórz ticket o kategorii `KONKURSY`!**"
+    )
+    if ch:
+        await ch.send(win_text)
+
+@bot.tree.command(name="konkurs_sprzedawcow", description="Uruchom konkurs na żywo dla sprzedawców (tylko Właściciel)")
+@app_commands.describe(
+    czas="Czas trwania np. 1mo, 7d, 24h, 30m",
+    wygrani="Wybierz ilu ma być wygranych",
+    nagroda_1="Nagroda za 1. miejsce (największa)",
+    nagroda_2="Nagroda za 2. miejsce (mniejsza - opcjonalnie)",
+    nagroda_3="Nagroda za 3. miejsce (najmniejsza - opcjonalnie)"
+)
+@app_commands.choices(wygrani=[
+    app_commands.Choice(name="1 wygrany", value=1),
+    app_commands.Choice(name="2 wygranych", value=2),
+    app_commands.Choice(name="3 wygranych", value=3),
+])
+async def konkurs_sprzedawcow_cmd(
+    interaction: discord.Interaction,
+    czas: str,
+    wygrani: app_commands.Choice[int],
+    nagroda_1: str,
+    nagroda_2: str = "Brak",
+    nagroda_3: str = "Brak"
+):
+    user_roles = [r.id for r in interaction.user.roles]
+    if WLASCICIEL_ROLE_ID not in user_roles and interaction.user.id != interaction.guild.owner_id:
+        return await interaction.response.send_message("❌ Tylko **Właściciel** może uruchomić konkurs sprzedawców!", ephemeral=True)
+
+    await interaction.response.defer(ephemeral=True)
+
+    secs = parse_duration_seconds(czas)
+    if secs < 10:
+        return await interaction.followup.send("❌ Podaj poprawny czas (np. `1mo`, `7d`, `24h`, `30m`).", ephemeral=True)
+
+    end_ts = int(time.time()) + secs
+    prize_summary = f"🥇 {nagroda_1}"
+    if wygrani.value >= 2 and nagroda_2 != "Brak":
+        prize_summary += f" | 🥈 {nagroda_2}"
+    if wygrani.value >= 3 and nagroda_3 != "Brak":
+        prize_summary += f" | 🥉 {nagroda_3}"
+
+    data = {
+        "active": True,
+        "end_ts": end_ts,
+        "prize": prize_summary,
+
+async def finish_konkurs_sprz(guild: discord.Guild):
+    data = load_konkurs_sprz()
+    if not data.get("active"):
+        return
+    data["active"] = False
+    save_konkurs_sprz(data)
+    await refresh_konkurs_sprz_board(guild)
+
+    ch = guild.get_channel(RANKING_SPRZEDAWCOW_CHANNEL_ID)
+    scores = data.get("scores", {})
+    winners_count = max(1, min(3, int(data.get("winners_count", 1))))
+    prizes = [
+        data.get("prize_1") or data.get("prize", "Nagroda 1. miejsca"),
+        data.get("prize_2") or "Brak",
+        data.get("prize_3") or "Brak"
+    ]
+    ranked = sorted(
+        [(uid, st.get("tickets", 0) + st.get("legits", 0)) for uid, st in scores.items() if (st.get("tickets", 0) + st.get("legits", 0)) > 0],
+        key=lambda x: x[1],
+        reverse=True
+    )
+    if not ranked:
+        if ch:
+            await ch.send("🔴 **KONKURS SPRZEDAWCÓW NIEAKTUALNY (Zakończony)!** W tym okresie żaden sprzedawca nie zdobył punktów.")
+        return
+
+    top_winners = ranked[:winners_count]
+    medals = ["🥇 1. miejsce", "🥈 2. miejsce", "🥉 3. miejsce"]
+    winners_lines = []
+    for idx, (uid, pts) in enumerate(top_winners):
+        p_txt = prizes[idx] if idx < len(prizes) and prizes[idx] != "Brak" else prizes[0]
+        winners_lines.append(f"{medals[idx]}: <@{uid}> (**{pts} pkt**) → 🎁 **{p_txt}**")
+
+    win_text = (
+        f"🎉 **KONKURS SPRZEDAWCÓW ZAKOŃCZONY!**\n\n"
+        + "\n".join(winners_lines)
+        + f"\n\n📩 **Aby odebrać swoją nagrodę, otwórz ticket o kategorii `KONKURSY`!**"
+    )
+    if ch:
+        await ch.send(win_text)
 
 @bot.tree.command(name="konkurs_sprzedawcow", description="Uruchom konkurs na żywo dla sprzedawców (tylko Właściciel)")
 @app_commands.describe(
@@ -2349,8 +2467,10 @@ async def konkurs_sprzedawcow_cmd(
     }
     save_konkurs_sprz(data)
     await refresh_konkurs_sprz_board(interaction.guild)
-    asyncio.create_task(run_konkurs_sprz_timer(interaction.guild, secs))
     await interaction.followup.send(f"✅ Konkurs sprzedawców wystartował na kanale <#{RANKING_SPRZEDAWCOW_CHANNEL_ID}>!", ephemeral=True)
+
+    await asyncio.sleep(secs)
+    await finish_konkurs_sprz(interaction.guild)
 
 async def update_all_counters(guild: discord.Guild):
     if not guild:
