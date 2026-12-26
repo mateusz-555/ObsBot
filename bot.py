@@ -2322,49 +2322,6 @@ async def finish_konkurs_sprz(guild: discord.Guild):
     if ch:
         await ch.send(win_text)
 
-@bot.tree.command(name="konkurs_sprzedawcow", description="Uruchom konkurs na żywo dla sprzedawców (tylko Właściciel)")
-@app_commands.describe(
-    czas="Czas trwania np. 1mo, 7d, 24h, 30m",
-    wygrani="Wybierz ilu ma być wygranych",
-    nagroda_1="Nagroda za 1. miejsce (największa)",
-    nagroda_2="Nagroda za 2. miejsce (mniejsza - opcjonalnie)",
-    nagroda_3="Nagroda za 3. miejsce (najmniejsza - opcjonalnie)"
-)
-@app_commands.choices(wygrani=[
-    app_commands.Choice(name="1 wygrany", value=1),
-    app_commands.Choice(name="2 wygranych", value=2),
-    app_commands.Choice(name="3 wygranych", value=3),
-])
-async def konkurs_sprzedawcow_cmd(
-    interaction: discord.Interaction,
-    czas: str,
-    wygrani: app_commands.Choice[int],
-    nagroda_1: str,
-    nagroda_2: str = "Brak",
-    nagroda_3: str = "Brak"
-):
-    user_roles = [r.id for r in interaction.user.roles]
-    if WLASCICIEL_ROLE_ID not in user_roles and interaction.user.id != interaction.guild.owner_id:
-        return await interaction.response.send_message("❌ Tylko **Właściciel** może uruchomić konkurs sprzedawców!", ephemeral=True)
-
-    await interaction.response.defer(ephemeral=True)
-
-    secs = parse_duration_seconds(czas)
-    if secs < 10:
-        return await interaction.followup.send("❌ Podaj poprawny czas (np. `1mo`, `7d`, `24h`, `30m`).", ephemeral=True)
-
-    end_ts = int(time.time()) + secs
-    prize_summary = f"🥇 {nagroda_1}"
-    if wygrani.value >= 2 and nagroda_2 != "Brak":
-        prize_summary += f" | 🥈 {nagroda_2}"
-    if wygrani.value >= 3 and nagroda_3 != "Brak":
-        prize_summary += f" | 🥉 {nagroda_3}"
-
-    data = {
-        "active": True,
-        "end_ts": end_ts,
-        "prize": prize_summary,
-
 async def finish_konkurs_sprz(guild: discord.Guild):
     data = load_konkurs_sprz()
     if not data.get("active"):
