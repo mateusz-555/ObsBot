@@ -2219,27 +2219,7 @@ def build_konkurs_sprz_embed(data: dict) -> discord.Embed:
     )
     embed.set_footer(text="ObsShop • Tablica aktualizowana automatycznie na żywo")
     return embed
-
-async def refresh_konkurs_sprz_board(guild: discord.Guild):
-    if not guild or not RANKING_SPRZEDAWCOW_CHANNEL_ID:
-        return
-    ch = guild.get_channel(RANKING_SPRZEDAWCOW_CHANNEL_ID)
-    if not ch:
-        return
-    data = load_konkurs_sprz()
-    msg_id = data.get("message_id")
-    embed = build_konkurs_sprz_embed(data)
-    if msg_id:
-        try:
-            msg = await ch.fetch_message(msg_id)
-            await msg.edit(embed=embed)
-            return
-        except Exception:
-            pass
-    sent = await ch.send(embed=embed)
-    data["message_id"] = sent.id
-    save_konkurs_sprz(data)
-
+    
 async def finish_konkurs_sprz(guild: discord.Guild):
     data = load_konkurs_sprz()
     if not data.get("active"):
@@ -2247,121 +2227,6 @@ async def finish_konkurs_sprz(guild: discord.Guild):
     data["active"] = False
     save_konkurs_sprz(data)
     await refresh_konkurs_sprz_board(guild)
-
-    ch = guild.get_channel(RANKING_SPRZEDAWCOW_CHANNEL_ID)
-    scores = data.get("scores", {})
-    winners_count = max(1, min(3, int(data.get("winners_count", 1))))
-    prizes = [
-        data.get("prize_1") or data.get("prize", "Nagroda 1. miejsca"),
-        data.get("prize_2") or "Brak",
-        data.get("prize_3") or "Brak"
-    ]
-    ranked = sorted(
-        [(uid, st.get("tickets", 0) + st.get("legits", 0)) for uid, st in scores.items() if (st.get("tickets", 0) + st.get("legits", 0)) > 0],
-        key=lambda x: x[1],
-        reverse=True
-    )
-    if not ranked:
-        if ch:
-            await ch.send("🔴 **KONKURS SPRZEDAWCÓW NIEAKTUALNY (Zakończony)!** W tym okresie żaden sprzedawca nie zdobył punktów.")
-        return
-
-    top_winners = ranked[:winners_count]
-    medals = ["🥇 1. miejsce", "🥈 2. miejsce", "🥉 3. miejsce"]
-    winners_lines = []
-    for idx, (uid, pts) in enumerate(top_winners):
-        p_txt = prizes[idx] if idx < len(prizes) and prizes[idx] != "Brak" else prizes[0]
-        winners_lines.append(f"{medals[idx]}: <@{uid}> (**{pts} pkt**) → 🎁 **{p_txt}**")
-
-    win_text = (
-        f"🎉 **KONKURS SPRZEDAWCÓW ZAKOŃCZONY!**\n\n"
-        + "\n".join(winners_lines)
-        + f"\n\n📩 **Aby odebrać swoją nagrodę, otwórz ticket o kategorii `KONKURSY`!**"
-    )
-    if ch:
-        await ch.send(win_text)
-
-async def finish_konkurs_sprz(guild: discord.Guild):
-    data = load_konkurs_sprz()
-    if not data.get("active"):
-        return
-    data["active"] = False
-    save_konkurs_sprz(data)
-    await refresh_konkurs_sprz_board(guild)
-
-    ch = guild.get_channel(RANKING_SPRZEDAWCOW_CHANNEL_ID)
-    scores = data.get("scores", {})
-    winners_count = max(1, min(3, int(data.get("winners_count", 1))))
-    prizes = [
-        data.get("prize_1") or data.get("prize", "Nagroda 1. miejsca"),
-        data.get("prize_2") or "Brak",
-        data.get("prize_3") or "Brak"
-    ]
-    ranked = sorted(
-        [(uid, st.get("tickets", 0) + st.get("legits", 0)) for uid, st in scores.items() if (st.get("tickets", 0) + st.get("legits", 0)) > 0],
-        key=lambda x: x[1],
-        reverse=True
-    )
-    if not ranked:
-        if ch:
-            await ch.send("🔴 **KONKURS SPRZEDAWCÓW NIEAKTUALNY (Zakończony)!** W tym okresie żaden sprzedawca nie zdobył punktów.")
-        return
-
-    top_winners = ranked[:winners_count]
-    medals = ["🥇 1. miejsce", "🥈 2. miejsce", "🥉 3. miejsce"]
-    winners_lines = []
-    for idx, (uid, pts) in enumerate(top_winners):
-        p_txt = prizes[idx] if idx < len(prizes) and prizes[idx] != "Brak" else prizes[0]
-        winners_lines.append(f"{medals[idx]}: <@{uid}> (**{pts} pkt**) → 🎁 **{p_txt}**")
-
-    win_text = (
-        f"🎉 **KONKURS SPRZEDAWCÓW ZAKOŃCZONY!**\n\n"
-        + "\n".join(winners_lines)
-        + f"\n\n📩 **Aby odebrać swoją nagrodę, otwórz ticket o kategorii `KONKURSY`!**"
-    )
-    if ch:
-        await ch.send(win_text)
-
-async def finish_konkurs_sprz(guild: discord.Guild):
-    data = load_konkurs_sprz()
-    if not data.get("active"):
-        return
-    data["active"] = False
-    save_konkurs_sprz(data)
-    await refresh_konkurs_sprz_board(guild)
-
-    ch = guild.get_channel(RANKING_SPRZEDAWCOW_CHANNEL_ID)
-    scores = data.get("scores", {})
-    winners_count = max(1, min(3, int(data.get("winners_count", 1))))
-    prizes = [
-        data.get("prize_1") or data.get("prize", "Nagroda 1. miejsca"),
-        data.get("prize_2") or "Brak",
-        data.get("prize_3") or "Brak"
-    ]
-    ranked = sorted(
-        [(uid, st.get("tickets", 0) + st.get("legits", 0)) for uid, st in scores.items() if (st.get("tickets", 0) + st.get("legits", 0)) > 0],
-        key=lambda x: x[1],
-        reverse=True
-    )
-    if not ranked:
-        if ch:
-            await ch.send("🔴 **KONKURS SPRZEDAWCÓW NIEAKTUALNY (Zakończony)!** W tym okresie żaden sprzedawca nie zdobył punktów.")
-        return
-
-    top_winners = ranked[:winners_count]
-    medals = ["🥇 1. miejsce", "🥈 2. miejsce", "🥉 3. miejsce"]
-    winners_lines = []
-    for idx, (uid, pts) in enumerate(top_winners):
-        p_txt = prizes[idx] if idx < len(prizes) and prizes[idx] != "Brak" else prizes[0]
-        winners_lines.append(f"{medals[idx]}: <@{uid}> (**{pts} pkt**) → 🎁 **{p_txt}**")
-
-    win_text = (
-        f"🎉 **KONKURS SPRZEDAWCÓW ZAKOŃCZONY!**\n\n"
-        + "\n".join(winners_lines)
-        + f"\n\n📩 **Aby odebrać swoją nagrodę, otwórz ticket o kategorii `KONKURSY`!**"
-    )
-    if ch:
-        await ch.send(win_text)
 
 @bot.tree.command(name="konkurs_sprzedawcow", description="Uruchom konkurs na żywo dla sprzedawców (tylko Właściciel)")
 @app_commands.describe(
@@ -2417,7 +2282,68 @@ async def konkurs_sprzedawcow_cmd(
     await interaction.followup.send(f"✅ Konkurs sprzedawców wystartował na kanale <#{RANKING_SPRZEDAWCOW_CHANNEL_ID}>!", ephemeral=True)
 
     await asyncio.sleep(secs)
-    await finish_konkurs_sprz(interaction.guild)
+
+    data = load_konkurs_sprz()
+    data["active"] = False
+    save_konkurs_sprz(data)
+
+    ch = interaction.guild.get_channel(RANKING_SPRZEDAWCOW_CHANNEL_ID) or interaction.channel
+    end_embed = build_konkurs_sprz_embed(data)
+    mid = data.get("message_id")
+    if mid and ch:
+        try:
+            old_msg = await ch.fetch_message(mid)
+            await old_msg.edit(embed=end_embed)
+        except Exception:
+            pass
+
+    scores = data.get("scores", {})
+    winners_count = max(1, min(3, int(data.get("winners_count", 1))))
+    prizes = [
+        data.get("prize_1") or data.get("prize", "Nagroda 1. miejsca"),
+        data.get("prize_2") or "Brak",
+        data.get("prize_3") or "Brak"
+    ]
+    ranked = sorted(
+        [(uid, st.get("tickets", 0) + st.get("legits", 0)) for uid, st in scores.items() if (st.get("tickets", 0) + st.get("legits", 0)) > 0],
+        key=lambda x: x[1],
+        reverse=True
+    )
+    if not ranked:
+        await ch.send("🔴 **KONKURS SPRZEDAWCÓW NIEAKTUALNY (Zakończony)!** W tym okresie żaden sprzedawca nie zdobył punktów.")
+    else:
+        top_winners = ranked[:winners_count]
+        medals = ["🥇 1. miejsce", "🥈 2. miejsce", "🥉 3. miejsce"]
+        winners_lines = []
+        for idx, (uid, pts) in enumerate(top_winners):
+            p_txt = prizes[idx] if idx < len(prizes) and prizes[idx] != "Brak" else prizes[0]
+            winners_lines.append(f"{medals[idx]}: <@{uid}> (**{pts} pkt**) → 🎁 **{p_txt}**")
+
+        await ch.send(
+            f"🎉 **KONKURS SPRZEDAWCÓW ZAKOŃCZONY!**\n\n"
+            + "\n".join(winners_lines)
+            + f"\n\n📩 **Aby odebrać swoją nagrodę, otwórz ticket o kategorii `KONKURSY`!**"
+        )
+
+async def refresh_konkurs_sprz_board(guild: discord.Guild):
+    if not guild or not RANKING_SPRZEDAWCOW_CHANNEL_ID:
+        return
+    ch = guild.get_channel(RANKING_SPRZEDAWCOW_CHANNEL_ID)
+    if not ch:
+        return
+    data = load_konkurs_sprz()
+    msg_id = data.get("message_id")
+    embed = build_konkurs_sprz_embed(data)
+    if msg_id:
+        try:
+            msg = await ch.fetch_message(msg_id)
+            await msg.edit(embed=embed)
+            return
+        except Exception:
+            pass
+    sent = await ch.send(embed=embed)
+    data["message_id"] = sent.id
+    save_konkurs_sprz(data)
 
 async def update_all_counters(guild: discord.Guild):
     if not guild:
